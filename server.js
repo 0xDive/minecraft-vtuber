@@ -14,7 +14,7 @@ import { version } from './package.json';
 const PORT = Number(process.env.PORT ?? 8417);
 const CONFIG_JS = `export default ${JSON.stringify({ version })};\n`;
 // Libraries the page loads from /vendor/... (served from node_modules).
-const VENDOR = ['three/', 'lil-gui/', '@mediapipe/tasks-vision/'];
+const VENDOR = ['three/', '@mediapipe/tasks-vision/'];
 
 const ROOT = import.meta.dir;
 // The desktop app passes a folder in the user's profile (the app's own folder is read-only).

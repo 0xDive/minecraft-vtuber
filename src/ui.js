@@ -1,23 +1,23 @@
-import { language, matchesLabel, setLanguage, shortcut, tx } from './i18n.js';
-// Settings panel (lil-gui). Every change writes into app.settings and calls back into the app.
-import GUI from 'lil-gui';
+import { language, setLanguage, shortcut, tx } from './i18n.js';
+import { icon } from './icons.js';
+import { Inspector } from './controls.js';
+import { wireWorkspace } from './workspace.js';
 import { POSES } from './poses.js';
 
 export function buildGui(app) {
   const s = app.settings;
-  const touch = matchMedia('(hover: none) and (pointer: coarse)').matches;
-  const gui = new GUI({ title: touch ? 'MC Skin VTuber Studio' : tx('MC Skin VTuber Studio  ·  H to hide'), width: 320 });
-  // Small screens: start with the panel collapsed (tap its title to open). Rebuilds keep its state.
-  if (!app.gui && matchMedia('(max-width: 600px)').matches) gui.close();
+  const gui = new Inspector();
+  const capture = gui.page('capture'), avatar = gui.page('avatar'), face = gui.page('face');
+  const audio = gui.page('audio'), gestures = gui.page('gestures'), scene = gui.page('scene');
+  const obs = gui.page('obs'), prefs = gui.page('sliders');
   const rebuild = () => { app.rebuildModel(); app.save(); };
   const relight = () => { app.applyLighting(); app.save(); };
   const rescene = () => { app.applyScene(); app.save(); };
   const save = () => app.save();
 
-
-  // The language setting stays visible even when filtering the other controls.
+  const general = prefs.addFolder(tx('Interface'), 'sliders');
   const locale = { language };
-  gui.add(locale, 'language', { 'Русский': 'ru', English: 'en' }).name(tx('Language')).onChange(value => {
+  general.add(locale, 'language', { 'Русский': 'ru', English: 'en' }).name(tx('Language')).onChange(value => {
     if (value === language) return;
     if (setLanguage(value)) {
       app.pushState(true);
@@ -30,26 +30,29 @@ export function buildGui(app) {
   });
 
   // ---- Inputs (webcam and microphone)
-  const fIn = gui.addFolder(tx('Inputs'));
+  const fIn = capture.addFolder(tx('Camera'), 'camera');
+  const devices = audio.addFolder(tx('Microphone'), 'mic');
   const restartCam = () => { save(); if (app.tracker.running) app.startCamera(); };
   app.deviceCtrl = fIn.add(s.tracking, 'deviceId', app.camOptions || { [tx('Default camera')]: '' }).name(tx('Camera')).onChange(restartCam);
-  fIn.add(s.perf, 'cameraFps', { [tx('30 fps')]: 30, [tx('60 fps (if your webcam supports it)')]: 60 }).name(tx('Webcam frame rate')).onChange(restartCam);
-  fIn.add(s.perf, 'cameraRes', { [tx('640×480 (faster)')]: '480p', '1280×720': '720p' }).name(tx('Webcam resolution')).onChange(restartCam);
-  app.micDeviceCtrl = fIn.add(s.audio, 'deviceId', app.micOptions || { [tx('Default microphone')]: '' }).name(tx('Microphone')).onChange(() => { save(); if (app.mic.running) app.startMic(); });
-  app.micButton = fIn.add({ toggle: () => app.toggleMic() }, 'toggle').name(tx(app.mic.running ? 'Stop microphone' : 'Start microphone'));
-  fIn.add(s.audio, 'noiseSuppression').name(tx('Noise suppression')).onChange(() => { save(); if (app.mic.running) app.startMic(); });
+  const rate = fIn.add(s.perf, 'cameraFps', { [tx('30 fps')]: 30, [tx('60 fps (if your webcam supports it)')]: 60 }).name(tx('Webcam frame rate')).onChange(restartCam);
+  const resolution = fIn.add(s.perf, 'cameraRes', { '640×480': '480p', '1280×720': '720p' }).name(tx('Webcam resolution')).onChange(restartCam);
+  fIn.body.classList.add('camera-fields');
+  for (const control of [rate, resolution]) control.el.classList.add('half');
+  app.micDeviceCtrl = devices.add(s.audio, 'deviceId', app.micOptions || { [tx('Default microphone')]: '' }).name(tx('Microphone')).onChange(() => { save(); if (app.mic.running) app.startMic(); });
+  app.micButton = devices.add({ toggle: () => app.toggleMic() }, 'toggle').name(tx(app.mic.running ? 'Stop microphone' : 'Start microphone'));
+  devices.add(s.audio, 'noiseSuppression').name(tx('Noise suppression')).onChange(() => { save(); if (app.mic.running) app.startMic(); });
 
   // ---- Skin
-  const fSkin = gui.addFolder(tx('Skin'));
+  const fSkin = avatar.addFolder(tx('Skin'), 'avatar');
   fSkin.add({ upload: () => app.pickSkinFile() }, 'upload').name(tx('Upload skin PNG…'));
   fSkin.add(s.skin, 'arms', { [tx('Auto-detect')]: 'auto', [tx('Classic (4px)')]: 'classic', [tx('Slim (3px)')]: 'slim' }).name(tx('Arm width')).onChange(rebuild);
   fSkin.add({ reset: () => app.resetSkin() }, 'reset').name(tx('Use default skin'));
 
   // ---- Cape
-  const fCape = gui.addFolder(tx('Cape'));
-  fCape.add({ open: () => app.capePicker.toggle(true) }, 'open').name(tx('🧥 Choose cape…'));
-  fCape.add({ upload: () => app.pickCapeFile() }, 'upload').name(tx('📁 Upload cape PNG…'));
-  fCape.add(s.cape, 'name').name(tx('Wearing')).disable().listen();
+  const fCape = avatar.addFolder(tx('Cape'), 'person');
+  fCape.add({ open: () => app.capePicker.toggle(true) }, 'open').name(tx('Choose cape…'));
+  fCape.add({ upload: () => app.pickCapeFile() }, 'upload').name(tx('Upload cape PNG…'));
+  fCape.add(s.cape, 'name').name(tx('Wearing')).disable();
   fCape.add(s.cape, 'show').name(tx('Show cape')).onChange(save);
   fCape.add(s.cape, 'tilt', 0, 30, 0.5).name(tx('Hang angle (°)')).onChange(save);
   fCape.add(s.cape, 'thickness', 0, 2, 0.05).name(tx('Thickness (px)')).onChange(save);
@@ -57,7 +60,7 @@ export function buildGui(app) {
   fCape.add({ remove: () => app.removeCape() }, 'remove').name(tx('Remove cape'));
 
   // ---- Model
-  const fModel = gui.addFolder(tx('Model'));
+  const fModel = avatar.addFolder(tx('Model'), 'sliders');
   fModel.add(s.model, 'showOuter').name(tx('Outer layer (hat/jacket)')).onChange(rebuild);
   fModel.add(s.model, 'transparent').name(tx('Transparent pixels')).onChange(rebuild);
   fModel.add(s.model, 'outerStyle', { [tx('3D voxels')]: 'voxel', [tx('Flat (vanilla)')]: 'flat' }).name(tx('Outer layer style')).onChange(rebuild);
@@ -72,13 +75,13 @@ export function buildGui(app) {
   fModel.add(s.model, 'scale', 0.3, 3, 0.01).name(tx('Model scale')).onChange(rebuild);
 
   // ---- Faces
-  const fFace = gui.addFolder(tx('Expressions (faces)'));
+  const fFace = face.addFolder(tx('Expressions (faces)'), 'face');
   fFace.add({ open: () => app.studio.toggle(true) }, 'open').name(tx('Open face designer'));
   app.rigCtrls = [fFace.add(s.face.rig, 'useEyes').name(tx('Use designed eyes')).onChange(save), fFace.add(s.face.rig, 'useMouth').name(tx('Use designed mouth')).onChange(save)];
   fFace.add({ open: () => app.editor.toggle(true) }, 'open').name(tx('Simple face editor (paints the skin)'));
 
   // ---- Nametag
-  const fTag = gui.addFolder(tx('Nametag'));
+  const fTag = avatar.addFolder(tx('Nametag'), 'keyboard');
   fTag.add(s.nametag, 'enabled').name(tx('Show nametag')).onChange(save);
   fTag.add(s.nametag, 'text').name(tx('Name')).onChange(save);
   fTag.add(s.nametag, 'mode', {
@@ -96,7 +99,7 @@ export function buildGui(app) {
   fTag.add(s.nametag, 'shadow').name(tx('Text drop shadow')).onChange(save);
   fTag.close();
 
-  const fMic = gui.addFolder(tx('Mouth (mic + face)'));
+  const fMic = audio.addFolder(tx('Mouth (mic + face)'), 'audio');
   fMic.add(s.audio, 'mouthOff').name(tx('Disable mouth')).onChange(save);
   fMic.add(s.audio, 'source', {
     [tx('Mic or face (either opens it)')]: 'either',
@@ -112,13 +115,25 @@ export function buildGui(app) {
   fMic.add(s.audio, 'holdMs', 0, 500, 10).name(tx('Keep mouth open (ms)')).onChange(save);
 
   // ---- Tracking
-  const fTrack = gui.addFolder(tx('Face tracking'));
-  fTrack.add(s.tracking, 'showPreview').name(tx('Show webcam preview')).onChange(() => { app.applyScene(); save(); });
+  const motion = capture.addFolder(tx('Motion'), 'capture');
+  motion.add(s.tracking, 'response', { [tx('Adaptive')]: 'adaptive', [tx('Classic')]: 'classic' }).name(tx('Response')).onChange(save);
+  const reArms = () => { save(); app.applyArms(); };
+  fIn.add(s.tracking, 'mirror').name(tx('Mirror (like a mirror)')).onChange(save);
+  fIn.add(s.tracking, 'showPreview').name(tx('Show webcam preview')).onChange(() => { app.applyScene(); save(); });
+  motion.add(s.tracking, 'smoothing', 0, 0.95, 0.01).name(tx('Head smoothing')).onChange(save);
+  motion.add(s.arms, 'enabled').name(tx('Track arms')).onChange(reArms);
+  motion.add(s.arms, 'smoothing', 0, 0.95, 0.01).name(tx('Arm smoothing')).onChange(save);
+  motion.add(s.arms, 'handAssist').name(tx('Wrist assist')).onChange(reArms);
+  motion.add(s.arms, 'straight').name(tx('Straight arms (no twist)')).onChange(() => { armControls(); save(); });
+  const calibrate = fIn.add({ run: () => app.calibrate() }, 'run').name(tx('Calibrate')).input;
+  calibrate.id = 'btn-cal';
+  calibrate.title = tx('Look straight at the camera, then press. Keyboard: C');
+  calibrate.insertAdjacentHTML('afterbegin', icon('target'));
+  calibrate.insertAdjacentHTML('beforeend', '<kbd>C</kbd>');
+  const fTrack = capture.addFolder(tx('Face tracking'), 'face');
   fTrack.add(s.tracking, 'overlay', { [tx('Face outline')]: 'contours', [tx('Full mesh')]: 'mesh', [tx('Points')]: 'points', [tx('Off')]: 'off' }).name(tx('Tracking overlay')).onChange(save);
   fTrack.add(s.tracking, 'previewSize', { [tx('Small')]: 'small', [tx('Medium')]: 'medium', [tx('Large')]: 'large' }).name(tx('Preview size')).onChange(() => { app.applyScene(); save(); });
   fTrack.add(s.tracking, 'previewOnStream').name(tx('Keep preview when UI hidden')).onChange(() => { app.applyScene(); save(); });
-  fTrack.add(s.tracking, 'mirror').name(tx('Mirror (like a mirror)')).onChange(save);
-  fTrack.add(s.tracking, 'smoothing', 0, 0.95, 0.01).name(tx('Smoothing')).onChange(save);
   fTrack.add(s.tracking, 'headSensitivity', 0.2, 2.5, 0.05).name(tx('Head sensitivity')).onChange(save);
   fTrack.add(s.tracking, 'maxSpeed', 1, 20, 0.5).name(tx('Max head turn speed')).onChange(save);
   fTrack.add(s.tracking, 'returnAfter', 0, 30, 0.5).name(tx('Face lost: re-centre after (s, 0 = never)')).onChange(save);
@@ -131,11 +146,7 @@ export function buildGui(app) {
   fTrack.add(s.tracking, 'detectBlinks').name(tx('Detect my blinks')).onChange(save);
 
   // ---- Arms
-  const fArms = gui.addFolder(tx('Arm & hand tracking'));
-  const reArms = () => { save(); app.applyArms(); };
-  fArms.add(s.arms, 'enabled').name(tx('Track arms')).onChange(reArms);
-  fArms.add(s.arms, 'handAssist').name(tx('Wrist assist')).onChange(reArms);
-  fArms.add(s.arms, 'straight').name(tx('Straight arms (no twist)')).onChange(() => { armControls(); save(); });
+  const fArms = capture.addFolder(tx('Arm & hand tracking'), 'gestures');
   const maxBend = fArms.add(s.arms, 'maxBend', 10, 125, 5).name(tx('Max elbow bend (°)')).onChange(save);
   fArms.add(s.arms, 'shoulders', 0, 1, 0.05).name(tx('Shoulder tracking')).onChange(save);
   fArms.add(s.arms, 'quality', { [tx('Lite (fast)')]: 'lite', [tx('Full (more accurate)')]: 'full' }).name(tx('Body tracker')).onChange(reArms);
@@ -144,16 +155,17 @@ export function buildGui(app) {
   const twistAmount = fArms.add(s.arms, 'twistAmount', 0, 1.5, 0.05).name(tx('Twist amount')).onChange(save);
   const twistOffset = fArms.add(s.arms, 'twistOffset', -180, 180, 5).name(tx('Hand twist offset (°)')).onChange(save);
   fArms.add(s.arms, 'depth', 0, 1.5, 0.05).name(tx('Forward/back reach')).onChange(save);
-  fArms.add(s.arms, 'smoothing', 0, 0.95, 0.01).name(tx('Arm smoothing')).onChange(save);
   fArms.add(s.arms, 'minVisibility', 0.2, 0.95, 0.01).name(tx('Visibility needed')).onChange(save);
   fArms.close();
 
   // ---- Preset poses
-  const fPoses = gui.addFolder(tx('Preset poses'));
+  const fPoses = gestures.addFolder(tx('Preset poses'), 'gestures');
   const poseButtons = POSES.map((p) => fPoses.add({ go: () => app.togglePose(p.id) }, 'go'));
   app.updatePoseButtons = () => poseButtons.forEach((c, i) => {
     const p = POSES[i], key = s.poses.keys[p.id];
     const label = tx(p.label);
+    const badge = document.querySelector('#pose-list [data-pose="' + p.id + '"] kbd');
+    if (badge) badge.textContent = key.toUpperCase();
     c.name((app.poses.active === p.id ? tx('Stop: {0}', label) : label) + (key ? `  [${key.toUpperCase()}]` : ''));
   });
   const fKeys = fPoses.addFolder(tx('Change keys (H and C are taken)'));
@@ -168,7 +180,7 @@ export function buildGui(app) {
   app.updatePoseButtons();
 
   // ---- Animation
-  const fAnim = gui.addFolder(tx('Idle animation'));
+  const fAnim = gestures.addFolder(tx('Idle animation'), 'person');
   fAnim.add(s.animation, 'breathing', 0, 3, 0.05).name(tx('Breathing')).onChange(save);
   fAnim.add(s.animation, 'idleSway', 0, 3, 0.05).name(tx('Arm sway')).onChange(save);
   fAnim.add(s.animation, 'talkBob', 0, 3, 0.05).name(tx('Talking head bob')).onChange(save);
@@ -186,7 +198,7 @@ export function buildGui(app) {
   armControls();
 
   // ---- Lighting
-  const fLight = gui.addFolder(tx('Lighting'));
+  const fLight = scene.addFolder(tx('Lighting'), 'sun');
   fLight.add(s.lighting, 'exposure', 0.2, 2.5, 0.01).name(tx('Exposure')).onChange(relight);
   fLight.addColor(s.lighting, 'ambientColor').name(tx('Ambient colour')).onChange(relight);
   fLight.add(s.lighting, 'ambientIntensity', 0, 3, 0.01).name(tx('Ambient intensity')).onChange(relight);
@@ -228,7 +240,7 @@ export function buildGui(app) {
   fLight.close();
 
   // ---- Scene
-  const fScene = gui.addFolder(tx('Scene & camera'));
+  const fScene = scene.addFolder(tx('Scene & camera'), 'scene');
   fScene.add(s.scene, 'background', { [tx('Solid colour')]: 'color', [tx('Image / video')]: 'image', [tx('Green screen')]: 'green', [tx('Transparent')]: 'transparent' }).name(tx('Background')).onChange((v) => { rescene(); if (v === 'image' && !app.bg.hasSource(s.scene)) app.pickBackgroundFile(); });
   fScene.addColor(s.scene, 'bgColor').name(tx('Background colour')).onChange(rescene);
   fScene.add({ up: () => app.pickBackgroundFile() }, 'up').name(tx('Upload background image / video…'));
@@ -246,10 +258,9 @@ export function buildGui(app) {
     if (v) app.anchorFollow(); else s.scene.camera = app.stage.getCamera();
     rescene();
   });
-  fScene.close();
 
   // ---- Performance
-  const fPerf = gui.addFolder(tx('Performance'));
+  const fPerf = prefs.addFolder(tx('Performance'), 'gauge');
   const perf = () => { app.applyPerf(); save(); };
   fPerf.add(s.perf, 'showFps').name(tx('Show FPS counter')).onChange(perf);
   fPerf.add({ go: () => app.fastPreset() }, 'go').name(tx('Fast preset (slower PCs)'));
@@ -257,13 +268,14 @@ export function buildGui(app) {
   fPerf.add(s.perf, 'renderScale', 0.25, 1, 0.05).name(tx('Render resolution')).onChange(perf);
   fPerf.add(s.perf, 'fpsCap', 30, 240, 5).name(tx('Max render FPS')).onChange(perf);
   fPerf.add(s.perf, 'shadowSize', { [tx('Low (512)')]: 512, [tx('Medium (1024)')]: 1024, [tx('High (2048)')]: 2048, [tx('Ultra (4096)')]: 4096 }).name(tx('Shadow quality')).onChange(relight);
-  fPerf.close();
 
   // ---- OBS
-  const fObs = gui.addFolder(tx('OBS (Browser Source)'));
+  const fObs = obs.addFolder(tx('OBS (Browser Source)'), 'obs');
   const obsInfo = { status: '', url: '' };
   const statusCtrl = fObs.add(obsInfo, 'status').name(tx('Overlays in OBS')).disable();
-  const urlCtrl = fObs.add(obsInfo, 'url').name(tx('Browser Source URL')).disable();
+  const urlCtrl = fObs.add(obsInfo, 'url').name(tx('Browser Source URL'));
+  urlCtrl.input.readOnly = true;
+  urlCtrl.el.classList.add('wide-field');
   app.obsStatus = () => {
     const l = app.link;
     if (!l) obsInfo.status = app.hostedObs ? tx('off until you copy the overlay URL') : tx('needs the local server');
@@ -274,6 +286,8 @@ export function buildGui(app) {
       obsInfo.status = tx('{0} connected', app.overlays) + how;
     }
     obsInfo.url = app.overlayUrl || (app.hostedObs ? tx('(press Copy overlay URL)') : tx('(run the local server)'));
+    document.getElementById('obs-link').classList.toggle('connected', app.overlays > 0);
+    document.getElementById('obs-count').textContent = app.overlays;
     statusCtrl.updateDisplay(); urlCtrl.updateDisplay();
   };
   app.obsStatus();
@@ -288,11 +302,10 @@ export function buildGui(app) {
   fObs.add({ x: () => window.open('/overlay?green', 'output', 'width=1280,height=720') }, 'x').name(tx('Open output window'));
 
   // ---- Accessibility
-  const fA11y = gui.addFolder(tx('Accessibility'));
-  // Zooms the whole panel (index.html: --ui-scale), so controls grow with their text and stay usable.
+  const fA11y = prefs.addFolder(tx('Accessibility'), 'person');
   // Clamped: a settings file with a huge size would push the slider (and Reset) off the screen.
   const textSize = () => document.documentElement.style.setProperty('--ui-scale', Math.min(2, Math.max(0.8, +s.accessibility.textSize || 1)));
-  fA11y.add(s.accessibility, 'textSize', 0.8, 2, 0.05).name(tx('Text size')).onChange(() => { textSize(); save(); });
+  general.add(s.accessibility, 'textSize', 0.8, 2, 0.05).name(tx('Text size')).onChange(() => { textSize(); save(); });
   textSize();
   // For people with one eye: it drives both of the avatar's eyes, so there are no separate winks to track.
   const oneEye = () => winksCtrl.disable(!!s.accessibility.oneEye);
@@ -301,44 +314,18 @@ export function buildGui(app) {
   oneEye();
 
   // ---- Presets
-  const fPre = gui.addFolder(tx('Save / load files'));
+  const fPre = prefs.addFolder(tx('Save / load files'), 'folder');
   fPre.add({ x: () => app.exportSettings() }, 'x').name(tx('Export settings file'));
   fPre.add({ x: () => app.importSettings() }, 'x').name(tx('Import settings file'));
   fPre.add({ x: () => app.resetAll() }, 'x').name(tx('Reset everything'));
   fPre.close();
 
-  // Every section starts closed.
-  for (const f of gui.foldersRecursive()) f.close();
-  addSearch(gui);
-  return gui;
-}
+  fTrack.close();
+  gui.shortcutGroup = fKeys;
+  fKeys.close();
+  fModel.close();
 
-/** A search box at the top: shows only settings (or whole sections) whose name matches, with their sections open. */
-function addSearch(gui) {
-  const box = document.createElement('input');
-  box.type = 'search'; box.className = 'gui-search'; box.placeholder = tx('Search settings…');
-  box.setAttribute('aria-label', tx('Search settings'));
-  gui.$children.prepend(box);
-  let wasOpen = null;   // which sections were open before searching, to put back when the box is cleared
-  // hit: this folder's title (or a parent's) matched, so everything inside shows.
-  const filter = (folder, q, hit) => {
-    let any = false;
-    for (const f of folder.folders) {
-      const self = hit || matchesLabel(f._title, q), v = filter(f, q, self) || self;
-      f.show(v); f.open(v); any ||= v;
-    }
-    for (const c of folder.controllers) {
-      const v = c.property === 'language' || hit || matchesLabel(c._name, q);
-      c.show(v);
-      any ||= v;
-    }
-    return any;
-  };
-  box.addEventListener('input', () => {
-    const q = box.value.trim().toLowerCase();
-    if (q) { wasOpen ||= new Map(gui.foldersRecursive().map((f) => [f, !f._closed])); filter(gui, q, false); return; }
-    for (const c of gui.controllersRecursive()) c.show();
-    for (const f of gui.foldersRecursive()) f.show().open(wasOpen?.get(f) ?? false);
-    wasOpen = null;
-  });
+  scene.body.prepend(fScene.el);
+  wireWorkspace(app, gui);
+  return gui;
 }

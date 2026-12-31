@@ -373,7 +373,7 @@ export class PoseFilter {
       // Dampen tiny fluctuations near rest and catch up quickly on deliberate turns.
       const delta = target[key] - p[key];
       const motion = Math.min(1, Math.abs(delta) / (key === 'lean' ? 0.045 : 0.16));
-      const rate = returning ? 6 : 16 + 40 * motion;
+      const rate = returning ? 6 : tr.response === 'classic' ? 30 : 26 + 30 * motion;
       const step = delta * (1 - Math.pow(returning ? Math.max(0.35, sm) : sm, dt * rate));
       const lim = key === 'lean' ? maxStep * 0.5 : maxStep;
       p[key] += Math.max(-lim, Math.min(lim, step));

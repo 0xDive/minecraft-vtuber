@@ -5,6 +5,13 @@ import { PosePlayback } from '../src/playback.js';
 import { VisionTask } from '../src/vision-task.js';
 import { ArmFilter, ShoulderFilter, shoulderAngles } from '../src/arms.js';
 import { DEFAULTS } from '../src/settings.js';
+import { brightness } from '../src/signals.js';
+
+test('frame brightness averages pixel luminance independently of alpha', () => {
+  expect(brightness([0, 0, 0, 255])).toBe(0);
+  expect(brightness([255, 255, 255, 0, 0, 0, 0, 255])).toBeCloseTo(127.5);
+  expect(brightness([0, 255, 0, 255])).toBeCloseTo(182.376);
+});
 
 const settings = DEFAULTS();
 settings.tracking.mirror = false;
@@ -17,6 +24,20 @@ test('small jitter is damped while a real turn catches up quickly', () => {
   expect(step(0.01)).toBeLessThan(0.01 * previous);
   expect(step(0.2)).toBeGreaterThan(0.2 * previous);
   expect(step(0.5)).toBeLessThanOrEqual(settings.tracking.maxSpeed / 60);
+});
+
+test('classic head smoothing keeps the same response across frame rates', () => {
+  const classic = DEFAULTS();
+  classic.tracking.response = 'classic';
+  classic.tracking.mirror = false;
+  for (const fps of [30, 60, 120]) {
+    const filter = new PoseFilter();
+    let pose;
+    for (let frame = 1; frame <= fps / 30; frame++) {
+      pose = filter.update({ ...rest, yaw: 0.1 }, classic, 1 / fps, frame * 1000 / fps, 1);
+    }
+    expect(pose.headYaw).toBeCloseTo(0.1 * (1 - classic.tracking.smoothing), 6);
+  }
 });
 
 test('one spike is ignored and a second matching camera sample confirms a turn', () => {

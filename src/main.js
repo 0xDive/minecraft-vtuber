@@ -8,6 +8,8 @@ import { loadSettings, saveSettings, mergeImported, DEFAULTS } from './settings.
 import { createCloud } from './cloud.js';
 import { CloudLink } from './relay.js';
 import { isDefaultRig } from './facerig.js';
+import { drawPoses } from './workspace.js';
+import { Signals } from './signals.js';
 import { buildGui } from './ui.js';
 import { Mic, MouthGate, FaceMouthGate } from './audio.js';
 import { FaceEditor } from './editor.js';
@@ -57,10 +59,7 @@ function errorText(error) {
 class App {
   async init() {
     this.overlay = OVERLAY;
-    if (OVERLAY) {
-      this.playback = new PosePlayback();
-      document.body.classList.add('overlay-mode');
-    }
+    if (OVERLAY) this.playback = new PosePlayback();
     // Supabase Realtime (config.js), only to connect this page to the OBS overlay on the hosted site.
     this.cloud = await createCloud();
     // The local server holds the shared state so the OBS overlay sees the same setup.
@@ -176,10 +175,11 @@ class App {
       const now = performance.now();
       if (this.overlays && now - (this._camSent || 0) > 40) { this._camSent = now; this.link?.send({ type: 'camera', camera: this.stage.getCamera() }); }
     });
+    this.signals = new Signals();
     this.gui = buildGui(this);
     this.setupInput();
     this.setupBackgroundTicks();
-    this.status(tx('Ready. Press Start webcam at the top.'), 'warn');
+    this.status(tx('Camera off'), 'warn');
     if (this.phoneDefaults) this.toast(tx('Phone detected: using lighter settings (Lite arm tracking). Change them under Performance'));
     if (preferLocal) this.pushState();
 
@@ -361,12 +361,9 @@ class App {
     const { poseImage, poseWorld, bodySeq, bodyTime } = this.tracker;
     pose.arms = this.armFilter.update(this.tracker.running ? poseImage : null, poseWorld, this.settings, dt, bodySeq, now, bodyTime);
     if (this.tracker.running) {
-      const seen = !!this.tracker.raw;
-      const armsTxt = this.settings.arms.enabled
-        ? ` · ${tx('arms')} ${[pose.arms.left.seen && tx('L'), pose.arms.right.seen && tx('R')].filter(Boolean).join(' ') || tx('out of view')}` : '';
-      const msg = seen ? `${tx('Tracking')} · ${this.tracker.fps.toFixed(0)} fps${armsTxt}`
-        : pose.lost ? tx('Face lost: holding the last pose until it comes back') : tx('No face found. Check lighting and look at the camera.');
-      this.status(msg, seen ? 'ok' : 'warn', true);
+      if (!hidden && !this.camStarting && !document.body.classList.contains('hide-ui')) {
+        this.signals.update(this.tracker, pose.arms, this.settings.arms, now);
+      }
       if (fresh && preview && !hidden && this.tracker.frame) this.drawPreview(pose);
     }
     this.updateMouth(pose, now, dt);
@@ -423,6 +420,8 @@ class App {
     if (now - this.fpsT < 500) return;
     this.renderFps = (this.renderCount * 1000) / (now - this.fpsT);
     this.renderCount = 0; this.fpsT = now;
+    $('frame-rate').setAttribute('aria-pressed', this.settings.perf.showFps);
+    $('frame-rate').querySelector('span').textContent = Math.round(this.renderFps) + ' FPS';
     const el = $('fps');
     if (!this.settings.perf.showFps) { el.style.display = 'none'; return; }
     el.style.display = 'block';
@@ -495,17 +494,19 @@ class App {
     // ?green: the output window, captured as a window, where green + Chroma Key is reliable and transparency isn't.
     const eff = this.overlay && s.obs.transparent ? { ...s, scene: { ...s.scene, background: params.has('green') ? 'green' : 'transparent' } } : s;
     this.stage.applyScene(eff);
+    $('viewport').classList.toggle('studio-backdrop', !this.overlay && eff.scene.background === 'color' && eff.scene.bgColor === '#1d2230');
     this.bg?.apply(eff.scene);
     if (this.overlay) { this.stage.controls.enabled = false; return; }
     const tr = this.settings.tracking, pv = $('preview');
     pv.style.display = this.tracker?.running && tr.showPreview ? 'block' : 'none';
     pv.classList.toggle('mirror', tr.mirror);
     pv.classList.toggle('keep', tr.previewOnStream);
-    pv.style.width = { small: '220px', medium: '320px', large: '440px' }[tr.previewSize] || '320px';
+    pv.dataset.size = tr.previewSize;
     if (this.tracker && !tr.showPreview) $('overlay').getContext('2d').clearRect(0, 0, 1e4, 1e4);
   }
   setView(name) {
     this.stage.setCamera(CAMERA_PRESETS[name]);
+    this.syncView?.();
     if (this.settings.scene.follow) this.anchorFollow({});   // presets are framed for a head facing forward
     this.settings.scene.camera = this.stage.getCamera();
     this.save();
@@ -538,6 +539,7 @@ class App {
   // ---------------------------------------------------------------- skins
   setSkin(skin, label) {
     this.skin = skin;
+    drawPoses(skin);
     // The default design only fits the default skin: loading another one turns it off, unless the design was edited.
     const rig = this.settings.face.rig;
     if (!this.isDefaultSkin(skin) && isDefaultRig(rig)) { rig.useEyes = rig.useMouth = false; this.rigCtrls?.forEach((c) => c.updateDisplay()); }
@@ -618,7 +620,7 @@ class App {
   async loadSkinFile(file) {
     try { this.setSkin(await skinFromFile(file), file.name); } catch (e) { this.toast(errorText(e), true); }
   }
-  async resetSkin() { clearStoredSkin(); this.skin = await defaultSkin(); this.regenerateFaces(); this.fitDefaultFace(); this.rebuildModel(); this.save(); this.toast(tx('Using the default skin')); this.blinkTip(); }
+  async resetSkin() { clearStoredSkin(); this.skin = await defaultSkin(); drawPoses(this.skin); this.regenerateFaces(); this.fitDefaultFace(); this.rebuildModel(); this.save(); this.toast(tx('Using the default skin')); this.blinkTip(); }
 
   // ---------------------------------------------------------------- webcam
   async toggleCamera() { if (this.tracker.running) this.stopCamera(); else this.startCamera(); }
@@ -669,9 +671,14 @@ class App {
     const b = $('btn-cam');
     if (!b) return;
     b.disabled = !!this.camStarting;
-    b.textContent = this.camStarting ? tx('Starting…') : this.tracker.running ? tx('Stop webcam') : tx('Start webcam');
-    b.classList.toggle('on', this.tracker.running && !this.camStarting);
-    document.body.classList.toggle('cam-on', this.tracker.running && !this.camStarting);   // shows the Calibrate button
+    b.querySelector('span').textContent = this.camStarting ? tx('Starting…') : this.tracker.running ? tx('Stop webcam') : tx('Start webcam');
+    b.setAttribute('aria-label', b.querySelector('span').textContent);
+    const active = this.tracker.running && !this.camStarting;
+    b.classList.toggle('on', active);
+    $('btn-cal').disabled = !active;
+    $('signals').hidden = !active;
+    document.body.classList.toggle('cam-on', active);
+    if (!active) this.signals.reset();
   }
   showBusy(title, text) {
     $('busy-title').textContent = title;
@@ -684,6 +691,8 @@ class App {
     if (this.reconnecting) return;
     this.reconnecting = true;
     this.tracker.stop();
+    this.status(tx('connecting…'), 'warn');
+    this.applyScene();
     this.setCamButton();
     this.toast(tx('The webcam was switched off by Windows or another app. Reconnecting…'), true);
     while (this.settings.tracking.autoStart && !this.tracker.running) {
@@ -705,11 +714,14 @@ class App {
   // ---------------------------------------------------------------- microphone
   toggleMic() { if (this.mic.running) this.stopMic(); else this.startMic(); }
   async startMic() {
+    if (this.micStarting) return;
+    this.micStarting = true;
+    $('start-mic').disabled = true;
+    this.micButton.disable();
     try {
       const a = this.settings.audio;
       await this.mic.start(a.deviceId, a.noiseSuppression);
       a.autoStart = true; this.save();
-      this.micButton.name(tx('Stop microphone'));
       this.applyScene();
       const mics = await Mic.devices();
       const opts = { [tx('Default microphone')]: '' };
@@ -720,12 +732,17 @@ class App {
     } catch (e) {
       console.error(e);
       this.toast(e.name === 'NotAllowedError' ? tx('Microphone permission was denied. Allow it in the address bar.') : tx('Microphone error: {0}', errorText(e)), true);
+    } finally {
+      this.micStarting = false;
+      $('start-mic').disabled = false;
+      this.micButton.disable(false);
+      this.syncMic();
     }
   }
   stopMic() {
     this.mic.stop();
     this.settings.audio.autoStart = false; this.save();
-    this.micButton.name(tx('Start microphone'));
+    this.syncMic();
     this.applyScene();
   }
   /** Mouth level from the mic, the face tracker, or a combination of the two. */
@@ -804,7 +821,7 @@ class App {
       await this.tracker.setPose(a.enabled ? a.quality : null);
       this.tracker.setHands(a.enabled && a.handAssist);
       if (!a.enabled) this.armFilter.reset();
-      if (a.enabled && !this.tracker.running) this.status(tx('Ready. Press Start webcam at the top.'), 'warn');
+      if (a.enabled && !this.tracker.running) this.status(tx('Camera off'), 'warn');
     } catch (e) {
       console.error(e);
       this.toast(tx('Arm tracking failed to load: {0}', errorText(e)), true);
@@ -899,17 +916,7 @@ class App {
     const tip = $('blink-tip');
     tip.querySelector('.x').addEventListener('click', () => tip.classList.remove('show'));
     tip.querySelector('.open').addEventListener('click', () => { tip.classList.remove('show'); this.studio.toggle(true); });
-    // Touch screens (no keys): the Poses button opens a row of pose buttons, which stay usable with the GUI hidden.
-    const list = $('pose-list');
-    list.innerHTML = POSES.map((p) => `<button type="button" data-pose="${p.id}" aria-pressed="false" title="${tx(p.label)}">${tx(p.short)}</button>`).join('');
-    list.addEventListener('click', (e) => { const id = e.target.closest('[data-pose]')?.dataset.pose; if (id) this.togglePose(id); });
-    $('poses-btn').addEventListener('click', () => {
-      list.hidden = !list.hidden;
-      $('poses-btn').setAttribute('aria-expanded', String(!list.hidden));
-      $('poses-btn').classList.toggle('on', !list.hidden);
-    });
     $('btn-cam').addEventListener('click', () => this.toggleCamera());
-    $('btn-cal').addEventListener('click', () => this.calibrate());
     $('file-skin').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.loadSkinFile(f); e.target.value = ''; });
     $('file-cape').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.loadCapeFile(f); e.target.value = ''; });
     $('file-settings').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) this.applyImported(f); e.target.value = ''; });
@@ -924,7 +931,7 @@ class App {
       if (f) this.loadImageFile(f);
     });
     window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT') return;
+      if (e.target.matches('input, select, textarea') || this.studio.open || this.editor.open) return;
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const key = shortcut(e.key);
       if (key === 'h') return this.toggleUi();
@@ -947,11 +954,9 @@ class App {
   toggleUi() {
     const hidden = document.body.classList.toggle('hide-ui');
     $('ui-toggle').setAttribute('aria-pressed', String(hidden));
-    $('ui-toggle').textContent = hidden ? tx('Show GUI') : tx('Hide GUI');
+    this.stage.resize();
   }
-  status(text, level = 'ok', quiet = false) {
-    if (quiet && this._statusText === text) return;
-    this._statusText = text;
+  status(text, level = 'ok') {
     $('status-text').textContent = text;
     $('status').className = `hud ${level}`;
   }

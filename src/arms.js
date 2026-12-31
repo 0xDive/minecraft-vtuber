@@ -16,7 +16,7 @@ function armState() {
   return {
     q: new THREE.Quaternion(), qe: new THREE.Quaternion(), base: new THREE.Quaternion(),
     w: 0, seen: false, missing: 0, wristMissing: 0, twist: 0, bend: 0,
-    velocity: new THREE.Vector3(), intermediate: new THREE.Quaternion(),
+    velocity: new THREE.Vector3(), trend: new THREE.Vector3(), travel: 0, intermediate: new THREE.Quaternion(),
     lastAim: new THREE.Vector3(), lastBend: 0, pending: null,
   };
 }
@@ -46,16 +46,32 @@ function measureMotion(arm, sample, now, first) {
   const interval = (now - arm.measuredAt) / 1000;
   if (first || !(interval > 0 && interval < 0.18)) {
     arm.velocity.set(0, 0, 0);
+    arm.trend.set(0, 0, 0);
+    arm.travel = 0;
   } else {
     tmp.crossVectors(arm.lastAim, aim).divideScalar(interval).clampLength(0, 8);
     if (arm.velocity.lengthSq() > 1 && arm.velocity.dot(tmp) < 0) arm.velocity.multiplyScalar(0.25);
     arm.velocity.lerp(tmp, 1 - Math.exp(-interval * 18));
+    // Estimate a sustained turn from filtered velocities. Raw frame-to-frame
+    // displacements often alternate direction even during a slow sweep.
+    const weight = 1 - Math.exp(-interval * 7);
+    arm.trend.lerp(arm.velocity, weight);
+    arm.travel += (arm.velocity.length() - arm.travel) * weight;
   }
   arm.sample = sample;
   arm.measuredAt = now;
 }
 
-function follow(arm, sm, dt, now, first) {
+function follow(arm, sm, dt, now, first, classic) {
+  if (classic) {
+    // Match the original single-stage response, retaining joint constraints.
+    const distance = arm.q.angleTo(target);
+    const k = 1 - Math.pow(sm, dt * 30 + 1e-4);
+    if (first) arm.q.copy(target);
+    else if (distance > 1e-6) arm.q.slerp(target, Math.min(k, 10 * Math.min(dt, 1 / 30) / distance));
+    arm.intermediate.copy(arm.q);
+    return;
+  }
   const speed = arm.velocity.length();
   const moving = smoothstep(speed, 0.45, 1.55);
   // Fill the gap until the next sample. Never extrapolate far past a stop.
@@ -71,7 +87,12 @@ function follow(arm, sm, dt, now, first) {
   }
   // Two short stages keep velocity continuous across low-rate camera updates.
   const response = Math.max(moving, smoothstep(arm.q.angleTo(target), 0.055, 0.27));
-  const k = 1 - Math.pow(sm, (17 + 91 * response) * dt);
+  // Even very slow movement deserves a quick response if the last samples
+  // agree on the direction. Opposing noise adds to travel but cancels in velocity.
+  const speedTrend = arm.trend.length();
+  const consistency = speedTrend / Math.max(arm.travel, 0.001);
+  const glide = smoothstep(consistency, 0.64, 0.92) * smoothstep(speedTrend, 0.045, 0.13);
+  const k = 1 - Math.pow(sm, Math.max(17 + 91 * response, 17 + 43 * glide) * dt);
   arm.intermediate.slerp(target, k);
   const distance = arm.q.angleTo(arm.intermediate);
   if (distance > 1e-6) arm.q.slerp(arm.intermediate, Math.min(k, 10 * Math.min(dt, 1 / 30) / distance));
@@ -88,7 +109,7 @@ function updateBase(arm, dt, first) {
   if (unwind > 0) arm.base.rotateTowards(swing, unwind * dt * 3);
 }
 
-function solve(arm, s, elbows, wrist, palm, offset, dt, sample, now, sampledAt) {
+function solve(arm, s, elbows, wrist, palm, offset, dt, sample, now, sampledAt, classic) {
   const sm = clamp(s.smoothing, 0, 0.97);
   const first = arm.w < 0.01;
   const toWrist = !elbows && s.aim !== 'elbow';
@@ -163,7 +184,7 @@ function solve(arm, s, elbows, wrist, palm, offset, dt, sample, now, sampledAt) 
 
   arm.twist = first ? twist : arm.twist + step(twist - arm.twist, sm, dt, 5);
   target.copy(arm.base).multiply(turn.setFromAxisAngle(Y, arm.twist));
-  follow(arm, sm, dt, now, first);
+  follow(arm, sm, dt, now, first, classic);
   if (first) arm.bend = bend;
   else if (elbows && !wrist) arm.bend += (bend - arm.bend) * (1 - Math.exp(-dt * 4));
   else arm.bend += step(bend - arm.bend, sm, dt, 9);
@@ -202,7 +223,7 @@ export class ArmFilter {
         // Several body frames can share one hand estimate. It is still one
         // measurement for velocity and for confirming a sudden change.
         const assistedAt = needElbow ? undefined : arm.assistedAt;
-        arm.seen = solve(arm, s, elbows, wrist, palm, offset, dt, assistedAt ?? sample, now, assistedAt ?? sampledAt);
+        arm.seen = solve(arm, s, elbows, wrist, palm, offset, dt, assistedAt ?? sample, now, assistedAt ?? sampledAt, settings.tracking.response === 'classic');
       }
 
       if (arm.seen) arm.missing = 0;

@@ -4,8 +4,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export const CAMERA_PRESETS = {
   head:  { pos: [0, 28, 40],  target: [0, 28, 0] },
-  upper: { pos: [0, 23, 62],  target: [0, 21, 0] },
-  full:  { pos: [0, 18, 100], target: [0, 16, 0] },
+  upper: { pos: [10, 25, 55],  target: [0, 22, 0] },
+  full:  { pos: [22, 24, 80], target: [0, 16, 0] },
 };
 
 // Camera follow: the camera's place is stored relative to the head as if it faced forward, then turned with it.
@@ -49,6 +49,7 @@ export class Stage {
     this.helpers = new THREE.Group();
     this.scene.add(this.helpers);
     this.resize();
+    new ResizeObserver(() => this.resize()).observe(canvas);
     window.addEventListener('resize', () => this.resize());
   }
 
@@ -59,7 +60,8 @@ export class Stage {
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const {clientWidth:w, clientHeight:h} = this.renderer.domElement;
+    if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();

@@ -167,3 +167,25 @@ test('slow sweep stays smooth without accumulating camera lag; still hands rejec
     expect(rms(wave)).toBeLessThan(0.11);
   }
 });
+
+test('slow deliberate arm movements stay responsive even with noisy measurements', () => {
+  for (const response of ['adaptive', 'classic']) {
+    for (const speed of [0.15, 0.3, 0.5]) {
+      const { image, world, settings } = rig();
+      const filter = new ArmFilter();
+      settings.tracking.response = response;
+      let squaredLag = 0;
+      // A 30 Hz webcam and 60 Hz render loop. Start with jitter, then sweep.
+      for (let frame = 0; frame < 210; frame++) {
+        const sample = Math.floor(frame / 2);
+        const t = frame / 60, captured = sample / 30;
+        const noise = 0.025 * Math.sin(sample * 2.7) + 0.01 * Math.sin(sample * 1.1);
+        const angle = captured < 2 ? noise : (captured - 2) * speed + noise * 0.4;
+        world[15].set(0.55 * Math.sin(angle), 0.55 * Math.cos(angle), 0);
+        const { q } = filter.update(image, world, settings, 1 / 60, sample, t * 1000, captured * 1000).left;
+        if (frame >= 150) squaredLag += (t - 2 - 2 * Math.atan2(q.z, q.w) / speed) ** 2;
+      }
+      expect(Math.sqrt(squaredLag / 60)).toBeLessThan(0.07);
+    }
+  }
+});

@@ -57,6 +57,7 @@ export const DEFAULTS = () => ({
     autoStart: false,
   },
   tracking: {
+    response: 'adaptive',
     mirror: true,
     smoothing: 0.6,
     headSensitivity: 1.0,
@@ -153,7 +154,7 @@ export const DEFAULTS = () => ({
     follow: false,           // the camera turns with your head, keeping its place relative to it
     followView: null,        // { pos, target } relative to the head pivot, as if facing forward (set when follow turns on)
     fov: 30,
-    camera: { pos: [1.73, 21.87, 32.65], target: [2.3, 26.59, -3.85] },   // saved from orbit (null = upper-body preset)
+    camera: { pos: [22, 24, 80], target: [0, 16, 0] },   // saved from orbit (null = upper-body preset)
   },
 });
 
