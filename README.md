@@ -1,145 +1,178 @@
-# Minecraft VTuber Engine
+# Minecraft VTuber
 
-Webcam face and arm tracking that drives a 3D voxel model built from any Minecraft skin. It runs in your browser from a
-small local server, and works **fully offline** after the first install: the tracking models and engine are stored in the
-project folder, and your webcam and mic are processed on your computer.
+Превратите свой скин Minecraft в 3D-аватара для стримов и видеозвонков. Веб-камера отслеживает повороты головы, мимику, плечи и руки. Персонаж повторяет движения, моргает и открывает рот в такт речи.
 
-This version builds on [Niam's Minecraft VTuber](https://github.com/niam-n/minecraft-vtuber) under the [MIT license](LICENSE).
-It adds a Bun server, a LAN overlay for OBS on a second PC, and adaptive arm tracking with wrist recovery.
+<p align="center">
+  <img height="108" alt="Персонаж тянет руки вперёд" src="https://github.com/user-attachments/assets/fd60c484-dc3f-41b7-8514-1bd04814c425">
+  <img height="108" alt="Жест с вытянутой рукой" src="https://github.com/user-attachments/assets/eafa9cbd-6fe8-44a0-8ac4-7f2d9d412561">
+  <img height="108" alt="Рука у подбородка" src="https://github.com/user-attachments/assets/b40a3961-f3f7-4953-ab58-ebafadf1cfad">
+  <img height="108" alt="Рука у виска" src="https://github.com/user-attachments/assets/14dfa413-58ae-456d-98e7-da8efba5872e">
+  <img height="108" alt="Персонаж поднял руки" src="https://github.com/user-attachments/assets/0592ae00-1aea-41c3-95f1-8f397b822f93">
+</p>
 
-*NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.*
+**Камера на одном ПК, OBS на другом?** Запустите приложение на компьютере с камерой и передайте в OBS ссылку на оверлей. Второй ПК отрисует персонажа по данным о движении. Видео с камеры и звук микрофона останутся на первом ПК.
 
-## Images
-<img width="92" height="80" alt="image" src="https://github.com/user-attachments/assets/fd60c484-dc3f-41b7-8514-1bd04814c425" />
-<img width="120" height="80" alt="image" src="https://github.com/user-attachments/assets/eafa9cbd-6fe8-44a0-8ac4-7f2d9d412561" />
-<img width="60" height="80" alt="image" src="https://github.com/user-attachments/assets/b40a3961-f3f7-4953-ab58-ebafadf1cfad" />
-<img width="120" height="80" alt="image" src="https://github.com/user-attachments/assets/14dfa413-58ae-456d-98e7-da8efba5872e" />
-<img width="120" height="80" alt="image" src="https://github.com/user-attachments/assets/0592ae00-1aea-41c3-95f1-8f397b822f93" />
+[Быстрый старт](#быстрый-старт) · [Подключение OBS](#подключение-obs) · [Захват рук](#захват-рук) · [Производительность](#производительность) · [Решение проблем](#решение-проблем)
 
+## Быстрый старт
 
+На компьютере с камерой понадобятся [Bun](https://bun.sh/) и браузер Chrome или Edge. Для первой установки нужен интернет. После загрузки моделей отслеживание движений работает и без него.
 
-<img width="2529" height="1350" alt="image" src="https://github.com/user-attachments/assets/a177f481-4ecb-45d1-bc90-542a954ee5c8" />
+**На Windows без Git** [скачайте ZIP](https://github.com/0xDive/minecraft-vtuber/archive/refs/heads/main.zip), распакуйте архив и запустите [`start.bat`](start.bat). Скрипт установит зависимости, запустит сервер и откроет окно браузера. Для этого окна используется отдельный профиль, поэтому браузер может снова запросить доступ к камере.
 
+**Если установлен Git**, выполните в терминале Windows, macOS или Linux следующие команды.
 
+```bash
+git clone https://github.com/0xDive/minecraft-vtuber.git
+cd minecraft-vtuber
+bun install --frozen-lockfile
+bun start
+```
 
+Откройте **[http://localhost:8417](http://localhost:8417)**. Оставьте терминал и страницу управления открытыми на время стрима. Чтобы остановить сервер, нажмите `Ctrl+C` в терминале.
 
-## Installation
+### Первый запуск
 
-### Requirements
-- **[Bun](https://bun.sh/)** for installing dependencies and running the local server. Check with `bun --version`.
-- **Google Chrome or Microsoft Edge.** Other browsers haven't been tested.
-- **A webcam.** A **microphone** is optional, for mouth movement.
-- **An internet connection for the first install**, to download the libraries and the tracking models. After that it runs offline.
+1. Перетащите PNG со скином на страницу или нажмите **Skin → Upload skin PNG…**. Для проверки можно оставить стандартный скин.
+2. Нажмите **Start webcam** и разрешите доступ к камере. Если камер несколько, выберите нужную в **Inputs → Camera**.
+3. Сядьте так, чтобы в кадре были лицо, оба плеча и локти. Посмотрите прямо в камеру, расслабьте лицо и нажмите **Calibrate** или клавишу `C` в английской раскладке.
+4. Поднимите руки и поверните голову. Проверьте, как персонаж повторяет движения. Если передвинули камеру, повторите калибровку.
 
-### Steps
-1. **Get the code.** Clone the repository, or download it as a ZIP and extract it somewhere, for example `Documents\Minecraft VTuber`.
-   ```
-   git clone https://github.com/0xDive/minecraft-vtuber.git "Minecraft VTuber"
-   cd "Minecraft VTuber"
-   ```
-2. **Install** the libraries (three.js, MediaPipe and lil-gui go into `node_modules/`) and the tracking models (into `models/`):
-   ```
-   bun install
-   ```
-   On Windows you can skip this step, because `start.bat` runs it automatically every time it starts. Models already in
-   `models/` aren't downloaded again.
+Микрофон нужен только для реакции на голос. Включите его через **Inputs → Start microphone**. Чтобы управлять ртом по движению губ без микрофона, выберите **Mouth (mic + face) → Mouth source → Face tracking only**.
 
-### Running it
-- **Windows:** double-click **`start.bat`**. It starts the server and opens the app in its own Chrome or Edge window. That window keeps running at full speed when a fullscreen game covers it (see *Fullscreen games* below). It uses its own browser profile, stored in `data/browser`, so the first time it asks again for camera and mic permission.
-- **Any system:** run `bun start`, then open http://localhost:8417.
+## Подключение OBS
 
-Keep the terminal window open while you use the app, and press Ctrl+C in it to stop. The first time you start the webcam and microphone, the browser asks for permission. Click **Allow**.
+Откройте **OBS (Browser Source)** на странице управления. Выбор ссылки зависит от того, где запущен OBS.
 
-You must open the page through the server. Opening `index.html` directly won't work, because browsers only allow webcam access on `localhost` or `https`.
+| Где запущен OBS | Что скопировать |
+| --- | --- |
+| На компьютере с камерой | **Copy overlay URL** — по умолчанию `http://localhost:8417/overlay` |
+| На втором компьютере в той же сети | **Copy LAN overlay · IP** — всю ссылку вместе с `#lan=…` |
 
-### Updating
-Pull or download the new version, run `bun install` again, then restart. Your settings, skin, painted faces and background are kept.
+### Два компьютера
 
-### Troubleshooting
-- **`EADDRINUSE` error when starting:** another copy is probably already running (or the MC Skin VTuber Studio app), so close it. Or use a different port: `PORT=9000 bun start` (macOS/Linux) or `set PORT=9000 && bun start` (Windows Command Prompt).
-- **Webcam permission denied:** click the camera icon in the address bar, allow the camera and the microphone, then reload.
-- **Webcam is black or won't start:** another app (OBS, Discord, Zoom, Teams) may be using it. Close that app, or in OBS use the overlay instead of capturing the webcam directly.
-- **"Face tracking failed to load":** the models aren't in `models/`. Connect to the internet and run `bun install` again.
-- **Fullscreen games (e.g. Minecraft) stop the tracking:** when a window is covered, Windows tells the browser it's hidden, and the browser slows down or pauses that page, including the webcam. Open the app with `start.bat`, whose window is launched with that turned off. If you open the app in a normal browser tab instead, put it on a second monitor, or play in windowed or borderless mode. If Windows or another app does switch the webcam off, the app reconnects to it by itself.
-- **Low FPS:** turn on *Performance → Show FPS counter* and try *Fast preset*, and make sure hardware acceleration is on in your browser settings.
+1. Подключите оба ПК к одной локальной сети. На первом ПК запустите камеру и настройте персонажа.
+2. На первом ПК нажмите **Copy LAN overlay**. Если кнопок несколько, выберите адрес из той же сети, что и у второго ПК. Например, для ПК с OBS на `192.168.1.25` обычно подойдёт кнопка с адресом вида `192.168.1.x`.
+3. Передайте полную ссылку на второй ПК и вставьте её в источник OBS по инструкции ниже. Устанавливать Bun и подключать камеру на втором ПК не нужно.
 
-## Using it
-- **Skin:** drag a skin PNG onto the page or use *Upload skin PNG*. 64×64, legacy 64×32 and HD skins all work, and slim
-  arms are detected automatically. Transparent pixels show as holes, on both layers. Minecraft draws the inner layer solid, so
-  if a skin gets holes it shouldn't have, turn off *Model → Transparent pixels*.
-- **Cape:** *Cape → Choose cape…* opens a menu of the official capes (Migrator, Vanilla, MINECON, Mojang and more) with previews and a search box. *Upload cape PNG…* uses your own: 64×32 (vanilla layout) and HD multiples, 46×22 (OptiFine) and 22×17 all work. *Hang angle* and *Swing* control how the cape sits and how much it swings when you turn. **The official cape list needs an internet connection**: capes are downloaded from Mojang's servers the first time you pick or preview them and cached in `data/capes/`, so ones you've used keep working offline. Offline, the menu still opens straight away and shows cached capes. **Uploaded capes work fully offline.** Dropping a 46×22 or 22×17 cape PNG onto the page works too; a 64×32 cape is the same size as an old-style skin, so use *Upload cape PNG…* for those.
-- **Tracking:** press **Start webcam**, look straight at the camera with both shoulders visible, then press **Calibrate** (or **C**). Adjust **Arm & hand tracking → Shoulder tracking** to blend measured shoulder turns and tilt with head-follow motion. At zero the torso follows the original head and lean controls. If a hand leaves the frame, the visible elbow can still guide the arm.
-- **Wrist assist** under **Arm & hand tracking** uses a separate hand detector when the body tracker loses a wrist. Keep both shoulders in frame for scale. A green ring in the camera preview marks a recovered wrist. This guides the arm without animating individual fingers. Only the webcam PC runs the detector. OBS receives the avatar pose.
-- **Straight arms:** **Arm & hand tracking → Straight arms (no twist)** is on by default for webcam tracking and idle animation. It ignores palm rotation. Choose **Straight arm points at → Shoulder -> elbow** for a close crop where wrists are rarely visible. Preset gestures can still bend elbows. Disable **Model → Bendable elbows** to keep those straight too.
-- **Bending arms:** turn off **Straight arms (no twist)** and enable **Model → Bendable elbows**. Adjust **Max elbow bend (°)** (default 95°). The joint only flexes forward. **Follow palm rotation** has a limited effect near extension and leaves the elbow hinge intact.
-- **Faces:** *Expressions → Open face editor* paints the face for *Normal*, *Eyes closed*, *Talking* and *Loud*.
-- **Face designer:** *Expressions → Open face designer* builds a Story Mode-style face from separate parts: eyes, pupils
-  that follow where you look, a closed eye, eyebrows that rise and lower with yours, and a mouth that smiles, frowns and
-  opens as you talk (built from settings, or painted shapes). Each part has its own pixel grid; drag it into place on the
-  face and scroll to resize it. New setups start with it on (the default design is made for the default skin); turn off
-  *Use designed eyes* or *Use designed mouth* to go back to the simple eyes (blink) or mouth (talking faces); mix them
-  freely, e.g. designed eyes with the simple mouth. Settings saved by older versions keep it off.
-- **One eye:** if you have one eye, set *Accessibility → Eye tracking* to *My left eye only* or *My right eye only* (your own
-  side, whether or not *Mirror* is on). That eye then drives blinks and pupils for both of the avatar's eyes, and the other
-  side of your face is ignored for them. Press **Calibrate** again after changing it.
-- **Text size:** *Accessibility → Text size* zooms the settings panel.
-- **Mouth:** *Mouth (mic + face)* picks whether the mic, your mouth, or both open it.
-- **Nametag:** *Nametag → Show nametag* puts a Minecraft-style name above the head ("Player" until you type a *Name*).
-  *Attach mode* makes it face the camera, turn with the head, or sit fixed on the head in 3D. *Text sharpness* only changes
-  how crisp the text is; use *Size* to make it bigger.
-- **Hair motion:** *Model → Hair motion* (on by default) lets the head's outer layer hang from the top of the head and trail a little
-  behind when you turn or nod. *Hair motion amount* sets how far.
-- **Background:** upload an image or a looping video, or use a colour or green screen.
-- **Settings search:** type in the search box at the top of the panel to find a setting.
-- **H** hides all UI. Drag to orbit, scroll to zoom, right-drag to pan.
+На втором ПК `localhost` указывает на него самого. Простая замена `localhost` на IP в обычной ссылке тоже не сработает — в ней нет ключа доступа.
 
-## Getting the model into your stream or call
-1. **OBS / Streamlabs Browser Source (recommended, transparent):** *Sources → + → Browser*, URL
-   `http://localhost:8417/overlay`, width/height = your canvas (e.g. 1920 × 1080). Leave *Shutdown source when not
-   visible* and *Refresh browser when scene becomes active* unchecked. The control page's *OBS* section then shows
-   **1 connected**. Keep the control page running while you stream: it does the tracking.
-2. **Output window, for anything that captures windows** (OBS Window Capture, Discord or Zoom screen share): in the
-   *OBS* section, click **Open output window**. It shows only the model, on green, and follows the main window live.
-   In OBS, add a **Chroma Key** filter to remove the green.
-3. **Discord / Zoom / Teams as your camera, through OBS Virtual Camera:** set up option 1 in an OBS scene, click
-   **Start Virtual Camera** in OBS, then pick **OBS Virtual Camera** as your camera in Discord (*Settings → Voice & Video*)
-   or Zoom. The call shows the whole OBS scene, so add a background behind the model in OBS.
+> [!IMPORTANT]
+> Используйте LAN-ссылку только в доверенной сети. Трафик между компьютерами не шифруется. Оверлей получает настройки, скин, плащ, фон и движения. Не показывайте ссылку на стриме и не открывайте порт в интернет. Чтобы отозвать ссылку, остановите сервер, удалите `data/overlay.key`, запустите сервер и заново скопируйте ссылку в OBS.
 
-Settings, skin, painted faces and background are stored by the server in `data/`, which is how the OBS overlay (with its
-own browser storage) gets them. Use *Save / load files* to export everything to a file, or to move your setup to or from
-the MC Skin VTuber Studio app.
+### Источник в OBS
 
-### OBS on a second PC
+1. В панели **Источники** нажмите **+ → Браузер** и вставьте скопированную ссылку в поле **URL**.
+2. Укажите размер холста, например `1920 × 1080`. Оставьте выключенными остановку источника при скрытии и обновление страницы при активации сцены.
+3. Для прозрачного фона включите **Transparent background in OBS** на странице управления. Звук микрофона добавьте в OBS отдельно.
+4. Проверьте **Overlays in OBS**. При одном активном оверлее появится **1 connected**. Нажмите `1` на странице управления — персонаж должен помахать рукой в OBS. Нажмите `1` ещё раз, чтобы вернуться к захвату движения.
 
-1. On the webcam PC, run `bun start` or open `start.bat`. Open http://localhost:8417, start tracking and keep the control page open.
-2. Under **OBS (Browser Source)** choose **Copy LAN overlay** for the IP address on the same network as the OBS PC.
-3. On the second PC, paste the complete link (including `#lan=…`) into an OBS Browser Source. No installation or webcam permission is needed there. Check the connected count on the first PC.
+Для видеозвонка запустите виртуальную камеру OBS и выберите **OBS Virtual Camera** в приложении для звонков. Для захвата окна есть **Open output window** — персонаж появится на зелёном фоне, который можно убрать фильтром **Хромакей**.
 
-The second PC renders the avatar from movement data, settings, skin, cape and background. Webcam frames and microphone audio stay on the first PC. Add audio separately in OBS if needed.
+## Захват рук
 
-Use a trusted private network. HTTP and WebSocket traffic are unencrypted. Keep the link private and allow incoming TCP on the server port (default 8417) only on your private network. Do not forward the port to the internet. If the IP changes, copy the link again. To revoke old links, stop the server, delete `data/overlay.key` and restart.
+В разделе **Arm & hand tracking** включите **Track arms**. Чтобы руки оставались прямыми, как в Minecraft, оставьте включённым **Straight arms (no twist)**. Поворот ладони тогда не разворачивает всю руку.
 
-LAN sharing uses private IPv4 addresses (10.x, 172.16–31.x or 192.168.x). If no link appears, check the network connection and restart the server. Set `LAN=0` before starting to use localhost only.
+| Что хочется изменить | Как настроить |
+| --- | --- |
+| Кисти иногда теряются | Включите **Wrist assist** и держите оба плеча в кадре. Зелёное кольцо в предпросмотре отмечает запястье, которое нашла дополнительная модель. |
+| В кадре видны только плечи и локти | Выберите **Straight arm points at** → `Shoulder -> elbow`. Направление руки будет определяться по локтю. |
+| Руки дрожат в покое | Немного увеличьте **Arm smoothing**. Если персонаж запаздывает при взмахах, уменьшите значение. По умолчанию оно равно `0.55`. |
+| Корпус слишком сильно наклоняется | Уменьшите **Shoulder tracking**. При нуле поворот плеч с камеры не влияет на корпус. |
+| Нужны сгибающиеся локти | Выключите **Straight arms (no twist)** и включите **Model → Bendable elbows**. Предел сгиба задаёт **Max elbow bend (°)**, по умолчанию 95°. |
+| Локти сгибаются при готовых жестах | Выключите **Model → Bendable elbows**. Режим прямых рук сам по себе допускает сгибы в готовых позах. |
 
-### Tracking performance
+**Wrist assist** уточняет положение запястий. Отдельные пальцы у персонажа не анимируются. Чтобы увидеть разметку, включите **Face tracking → Show webcam preview** и выберите **Tracking overlay → Face outline**.
 
-Enable **Performance → Show FPS counter** to compare rendered frames, processed webcam frames and the reported camera rate. Face, Body and Hands show the selected MediaPipe delegate and processing time. On supported browsers, separate workers run the models in parallel, using GPU acceleration when available and CPU for detected software WebGL. Each model has at most one frame in flight.
+## Внешний вид и управление
 
-Wrist assist runs less often when both wrists are clearly visible. It is enabled by default on desktop. **Performance → Fast preset (slower PCs)** turns it off. If the optional hand model is missing, run `bun install` while online, then reload the control page. Standard arm tracking works without it.
+Названия настроек можно вводить в **Search settings…** вверху панели.
 
-**OBS → LAN motion buffer (ms)** adds a short playback delay on the second PC so the overlay can interpolate between updates. The default is 20 ms. Try 35–50 ms on uneven Wi-Fi, or 0 for minimum latency. The same-PC overlay always uses the latest update.
+- **Скин.** Подойдут PNG размером 64×64, 64×32 и их HD-варианты шириной до 1024 пикселей. Максимальный размер файла — 1 МиБ. Если ширина рук определилась неверно, выберите **Skin → Arm width → Classic** или **Slim**. Если на теле появились дыры, отключите **Model → Transparent pixels**.
+- **Плащ.** В **Cape → Choose cape…** есть каталог с поиском. Новые плащи загружаются через интернет и сохраняются в `data/capes/`. Свой PNG можно загрузить через **Upload cape PNG…**. Для плаща 64×32 используйте именно эту кнопку, иначе приложение может принять его за скин.
+- **Лицо.** В **Expressions (faces) → Open face designer** настройте глаза, брови и рот по отдельности. В **Simple face editor** можно нарисовать готовые выражения прямо на скине. Переключатели **Use designed eyes** и **Use designed mouth** позволяют сочетать оба способа.
+- **Имя, свет и фон.** Включите **Nametag → Show nametag** и введите ник в **Name**. Освещение меняется в **Lighting**, фон и ракурс — в **Scene & camera**. Чтобы фон появился в OBS, отключите **Transparent background in OBS**.
+- **Доступность.** В **Accessibility** можно увеличить текст панели или выбрать один глаз для управления обоими глазами аватара. После изменения **Eye tracking** повторите калибровку.
 
-For faster motion, try **Inputs → Webcam frame rate → 60 fps**. If tracking falls behind, use 640×480 and run arm tracking every second frame. Lowering the control page render cap leaves tracking and OBS updates running independently of that cap. The overlay still respects the configured render cap.
+| Клавиша или действие | Результат |
+| --- | --- |
+| `C` | Откалибровать положение лица и плеч |
+| `H` | Скрыть или показать интерфейс |
+| `1`–`4` | Помахать рукой, завести руки за голову, поднять руки, сложить сердечко |
+| `5`–`8` | Задуматься, закрыть лицо ладонью, пожать плечами, похлопать |
+| Перетаскивание с зажатой левой кнопкой мыши | Повернуть камеру вокруг модели |
+| Перетаскивание с зажатой правой кнопкой мыши | Сдвинуть кадр |
+| Колесо мыши | Приблизить или отдалить камеру |
 
-## Development
-`bun run check` runs the tests (poses, overlay relay, face tracking sides, follow camera).
+Переключитесь на английскую раскладку и щёлкните по сцене, чтобы страница управления принимала нажатия клавиш. Повторное нажатие отменяет жест. Переназначить клавиши можно в **Preset poses → Change keys**.
 
-## Files
-- `server.js`: local server. It serves the page, stores shared state in `data/` and relays tracking to the OBS overlay
-- `src/`: the page (tracking, model, face designer, UI)
-- `src/cape.js` / `src/capepicker.js` / `src/capes.json`: cape loading, the cape menu and the built-in list of official capes
-- `scripts/get-models.js`: downloads the tracking models into `models/` (run by `bun install`)
-- `scripts/check-*.mjs`: the tests
-- `start.bat`: Windows launcher (installs, starts the server, opens the full-speed browser window)
-- `src/fonts/Monocraft.ttf`: the nametag's Minecraft-style font, [Monocraft](https://github.com/IdreesInc/Monocraft) by Idrees
-  Hassan, under the SIL Open Font License 1.1 (`src/fonts/Monocraft-LICENSE.txt`)
+## Производительность
+
+Включите **Performance → Show FPS counter**. **Render** показывает частоту отрисовки, **Tracking** — частоту обработки лица, **Webcam** — разрешение и частоту камеры. Строки **Face**, **Body** и **Hands** показывают, где выполняется обработка (GPU или CPU) и сколько миллисекунд она занимает.
+
+- **Для быстрых движений** попробуйте **Inputs → Webcam frame rate → 60 fps**. Проверьте фактическую частоту в **Webcam**. Некоторые камеры выдают 60 кадров/с только при меньшем разрешении.
+- **Если захват отстаёт,** выберите **Inputs → Webcam resolution → 640×480**, **Arm & hand tracking → Body tracker → Lite** и **Performance → Arm tracking runs → Every 2nd frame**.
+- **Если падает частота отрисовки,** снизьте **Performance → Render resolution** или отключите **Lighting → Shadows**. Кнопка **Fast preset (slower PCs)** меняет сразу несколько параметров и отключает **Wrist assist**.
+- **Если рывки видны только на втором ПК,** увеличьте **OBS (Browser Source) → LAN motion buffer (ms)** с 20 до 35–50 мс. Оверлей сможет плавнее воспроизводить движения при нестабильном Wi-Fi, но задержка немного вырастет. Значение `0` убирает буфер.
+
+Если браузер поддерживает эту возможность, модели MediaPipe работают параллельно в отдельных потоках. Приложение использует GPU, когда он доступен, и может перейти на CPU. Дополнительная модель кистей запускается реже, когда оба запястья хорошо видны.
+
+## Решение проблем
+
+| Проблема | Что проверить |
+| --- | --- |
+| Нет кнопки **Copy LAN overlay** | Откройте панель через `http://localhost:8417` на ПК с камерой. Подключитесь к сети до запуска сервера. Нужен частный IPv4 из диапазона `10.x.x.x`, `172.16.x.x`–`172.31.x.x` или `192.168.x.x`. Проверьте, что не задано `LAN=0`, перезапустите сервер и обновите страницу. |
+| В панели управления видно **none connected** | Проверьте, что источник активен. Для второго ПК скопируйте LAN-ссылку заново, особенно после смены IP. Разрешите входящие подключения к TCP-порту `8417` на первом ПК только для частной сети. |
+| Камера не запускается | Откройте страницу через локальный сервер, разрешите доступ к камере в браузере и закройте другие программы, которые её используют. В OBS добавьте оверлей вместо прямого захвата камеры. |
+| **Face tracking failed to load** или **Wrist assist unavailable** | Подключитесь к интернету, выполните `bun install` в папке проекта и перезагрузите страницу. Без модели кистей основной захват рук продолжит работать. |
+| Игра на весь экран останавливает отслеживание | На Windows запустите приложение через `start.bat`. Скрипт отключает замедление фонового окна в Chrome и Edge. Также можно выбрать оконный режим игры без рамки. |
+| При запуске появляется `EADDRINUSE` | Проверьте, не запущена ли другая копия сервера. При смене порта обновите адрес в браузере и ссылку в OBS. |
+
+## Настройки и обновление
+
+Сервер хранит настройки, скин, плащ и фон в `data/`. Для переноса на другой ПК выберите **Save / load files → Export settings file**, а затем **Import settings file** на новом ПК. Фон размером больше 20 МБ нужно перенести отдельно.
+
+Если вы установили проект через Git, остановите сервер и выполните в папке проекта следующие команды.
+
+```bash
+git pull --ff-only
+bun install --frozen-lockfile
+bun start
+```
+
+При обновлении из ZIP сохраните папку `data/` или заранее экспортируйте настройки.
+
+<details>
+<summary>Параметры сервера и проверка проекта</summary>
+
+| Переменная | По умолчанию | Назначение |
+| --- | --- | --- |
+| `PORT` | `8417` | Порт страницы управления и оверлея |
+| `LAN` | Автоматически | Значение `0` ограничивает доступ этим компьютером |
+| `VTUBER_DATA` | `data/` | Путь к папке с настройками, фоном и ключом оверлея |
+
+Запуск только на этом компьютере с портом 9000 в macOS или Linux
+
+```bash
+LAN=0 PORT=9000 bun start
+```
+
+Тот же запуск в Windows PowerShell
+
+```powershell
+$env:LAN = "0"
+$env:PORT = "9000"
+bun start
+```
+
+Для проверки проекта выполните `bun run check`. Команда запускает проверки анимаций, захвата движения, сервера и передачи позы в оверлей.
+
+</details>
+
+## Лицензия и авторы
+
+Проект основан на [Minecraft VTuber от Niam](https://github.com/niam-n/minecraft-vtuber) и распространяется по [лицензии MIT](LICENSE). В этой версии добавлены сервер на Bun, сетевой оверлей для OBS и восстановление положения запястий.
+
+Шрифт [Monocraft](https://github.com/IdreesInc/Monocraft) создал Idrees Hassan. Он распространяется по [SIL Open Font License 1.1](src/fonts/Monocraft-LICENSE.txt).
+
+Проект неофициальный. Mojang и Microsoft не одобряли его и не связаны с ним.
