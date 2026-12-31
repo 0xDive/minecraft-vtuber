@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { matchesLabel } from './i18n.js';
+import { matchesLabel, tx } from './i18n.js';
 
 function element(parent, tag, cls) {
   const el = document.createElement(tag);
@@ -95,13 +95,13 @@ export class Group {
   constructor(container, title, symbol) {
     this.controls = [];
     this.children = [];
-    this.title = title;
+    this.key = title;
     if (!title) { this.body = container; return; }
+    this.title = tx(title);
     this.el = element(container, 'details', 'group');
-    this.el.open = true;
     const summary = element(this.el, 'summary', '');
     if (symbol) summary.innerHTML = icon(symbol);
-    element(summary, 'span', '').textContent = title;
+    element(summary, 'span', '').textContent = this.title;
     summary.insertAdjacentHTML('beforeend', icon('down'));
     this.body = element(this.el, 'div', 'fields');
   }
@@ -121,7 +121,6 @@ export class Group {
     this.parent.children.splice(this.parent.children.indexOf(this), 1);
     this.el.remove();
   }
-  close() { this.el.open = false; }
   controllersRecursive() { return this.controls.concat(this.children.flatMap(g => g.controllersRecursive())); }
   filter(query, parentMatch = false) {
     const all = !query || parentMatch || (this.title && matchesLabel(this.title, query));
@@ -148,18 +147,45 @@ export class Inspector extends Group {
   }
   page(key) {
     const panel = element(this.body, 'section', 'page');
+    panel.id = 'section-' + key;
     const page = this.pages[key] = new Group(panel);
     this.children.push(page);
     return page;
   }
-  showPage(key, query = '') {
+  restoreGroups(defaults) {
+    // Store layout in this browser only. English keys survive a language change.
+    const storageKey = 'mcvt.openGroups';
+    const groups = this.children.flatMap(page => page.children);
+    this.body.style.setProperty('--groups', groups.length);
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
+    for (const group of groups) {
+      group.el.open = Array.isArray(saved) ? saved.includes(group.key) : defaults.includes(group);
+    }
+    let previous = JSON.stringify(saved);
+    const save = () => {
+      if (this.searching) return;
+      const updated = JSON.stringify(groups.filter(group => group.el.open).map(group => group.key));
+      if (previous === updated) return;
+      previous = updated;
+      try { localStorage.setItem(storageKey, updated); } catch {}
+    };
+    for (const group of groups) group.el.addEventListener('toggle', save);
+  }
+  setExpanded(open) {
+    for (const group of this.body.querySelectorAll('details')) group.open = open;
+    this.body.scrollTop = 0;
+  }
+  search(query) {
+    if (!this.searching && !query) return;
+    if (!this.searching) this.previousScroll = this.body.scrollTop;
+    this.searching = !!query;
     let found = false;
-    for (const [id, page] of Object.entries(this.pages)) {
-      const match = page.filter(query);
-      page.body.hidden = query ? !match : key !== id;
+    for (const page of this.children) {
+      page.body.hidden = !page.filter(query);
       if (!page.body.hidden) found = true;
     }
     document.getElementById('nothing').hidden = found;
-    this.body.scrollTop = 0;
+    this.body.scrollTop = query ? 0 : this.previousScroll;
   }
 }

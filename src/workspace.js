@@ -42,38 +42,83 @@ export function wireWorkspace(app, gui) {
   for (const button of document.querySelectorAll('button[title]:has(i):not(:has(span))')) button.setAttribute('aria-label', button.title);
   const mobile = matchMedia('(max-width: 860px)');
   const search = $('find');
-  let active;
-  function show(key) {
+  const sections = gui.body;
+  let active, jumpTop, beforeSearch;
+
+  function mark(key) {
+    if (active === key) return;
     active = key;
-    $('page-title').textContent = tx(pages[key]);
-    search.value = '';
-    for (const b of $('rail').children) b.setAttribute('aria-pressed', b.dataset.page === key);
-    gui.showPage(key);
-    document.body.classList.remove('collapsed');
+    for (const button of $('rail').children) {
+      if (button.dataset.page === key) button.setAttribute('aria-current', 'location');
+      else button.removeAttribute('aria-current');
+    }
   }
+
+  function syncScroll() {
+    if (!sections.clientHeight || gui.searching || sections.scrollTop === jumpTop) return;
+    jumpTop = undefined;
+    const top = sections.getBoundingClientRect().top + 20;
+    const current = Object.keys(pages).find(key => gui.pages[key].body.getBoundingClientRect().bottom > top);
+    mark(current);
+  }
+
+  function filter() {
+    const query = search.value.trim();
+    if (query && !gui.searching) beforeSearch = active;
+    gui.search(query);
+    $('fold-actions').hidden = !!query;
+    if (query) mark(null);
+    else {
+      mark(beforeSearch ?? active);
+      beforeSearch = undefined;
+      syncScroll();
+    }
+  }
+
+  function jump(key) {
+    document.body.classList.remove('collapsed');
+    search.value = '';
+    filter();
+    const panel = gui.pages[key].body;
+    panel.querySelector('details').open = true;
+    sections.scrollTop += panel.getBoundingClientRect().top - sections.getBoundingClientRect().top;
+    // Near the end the requested group may not fit at the top. Keep its
+    // shortcut highlighted until the user actually scrolls the panel.
+    jumpTop = sections.scrollTop;
+    mark(key);
+  }
+
   for (const [key,label] of Object.entries(pages)) {
     const button = document.createElement('button');
     button.dataset.page = key;
     button.innerHTML = icon(key);
     button.append(tx(label));
-    button.onclick = () => {
-      if (mobile.matches && active === key && !document.body.classList.contains('collapsed')) close();
-      else show(key);
-    };
+    const panel = gui.pages[key].body;
+    panel.setAttribute('aria-label', tx(label));
+    button.setAttribute('aria-controls', panel.id);
+    button.onclick = () => jump(key);
     $('rail').append(button);
   }
   function close() { document.body.classList.add('collapsed'); }
-  show('capture');
+  mark('capture');
   if (mobile.matches) close();
   mobile.onchange = () => document.body.classList.toggle('collapsed', mobile.matches);
+  sections.addEventListener('scroll', syncScroll);
+  sections.addEventListener('toggle', syncScroll, true);
   $('collapse').onclick = close;
-  $('obs-link').onclick = () => show('obs');
+  $('obs-link').onclick = () => jump('obs');
   $('keys').onclick = () => {
-    show('gestures');
-    gui.shortcutGroup.parent.el.open = true;
+    jump('gestures');
     gui.shortcutGroup.el.open = true;
     gui.shortcutGroup.controls[0].input.focus();
   };
+  for (const id of ['fold', 'unfold']) {
+    $(id).onclick = () => {
+      jumpTop = undefined;
+      gui.setExpanded(id === 'unfold');
+      syncScroll();
+    };
+  }
   $('start-mic').onclick = () => app.toggleMic();
   $('expand').onclick = () => app.toggleUi();
   $('grid').onclick = () => $('grid').setAttribute('aria-pressed', $('viewport').classList.toggle('grid-on'));
@@ -97,7 +142,7 @@ export function wireWorkspace(app, gui) {
   app.stage.controls.addEventListener('end', syncView);
   app.syncView = syncView;
   syncView();
-  search.oninput = () => gui.showPage(active, search.value.trim());
+  search.oninput = filter;
   document.addEventListener('keydown', e => {
     if (app.studio.open || app.editor.open || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '/' && !e.target.matches('input, select, textarea')) {
@@ -107,7 +152,12 @@ export function wireWorkspace(app, gui) {
       search.focus();
     }
     if (e.key === 'Escape') {
-      if (search.value) { show(active); search.focus(); }
+      if (search.value) {
+        e.preventDefault();
+        search.value = '';
+        filter();
+        search.focus();
+      }
       else if (e.target === search) search.blur();
       else if (document.body.classList.contains('hide-ui')) app.toggleUi();
       else if (mobile.matches) close();

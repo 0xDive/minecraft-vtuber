@@ -22,6 +22,8 @@ const paths = {
   sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
   audio:'M3 10v4m5-9v14m4-17v20m4-16v12m5-8v4',
   keyboard:'M2 5h20v14H2zM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M9 15h6',
+  unfold:'m7 8 5-5 5 5M7 16l5 5 5-5',
+  fold:'m7 4 5 5 5-5M7 20l5-5 5 5',
   panel:'M3 4h18v16H3zM15 4v16',
   folder:'M2 5h7l3 3h10v12H2z',
   gauge:'M3 19a10 10 0 1 1 18 0H3Zm9-5 5-5',

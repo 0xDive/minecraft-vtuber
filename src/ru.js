@@ -18,6 +18,8 @@ export const ru = {
   "Adaptive": "Адаптивный",
   "Preview grid": "Сетка предпросмотра",
   "Reset view": "Вернуть ракурс",
+  "Expand all": "Развернуть всё",
+  "Collapse all": "Свернуть всё",
   "Collapse panel": "Свернуть панель",
   "No settings found": "Настройки не найдены",
   "Camera off": "Камера выключена",

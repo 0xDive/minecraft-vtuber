@@ -71,7 +71,14 @@
     </section>
   </main>
   <aside id="inspector" class="chrome">
-    <div id="panel-head"><h1 id="page-title"></h1><button id="collapse" title="Collapse panel"><i data-icon="panel"></i><i data-icon="close"></i></button></div>
+    <div id="panel-head">
+      <h1 id="page-title">Settings</h1>
+      <div id="fold-actions">
+        <button id="unfold" title="Expand all"><i data-icon="unfold"></i></button>
+        <button id="fold" title="Collapse all"><i data-icon="fold"></i></button>
+      </div>
+      <button id="collapse" title="Collapse panel"><i data-icon="panel"></i><i data-icon="close"></i></button>
+    </div>
     <div id="searchbar"><i data-icon="search"></i><input id="find" type="search" placeholder="Search settings…" aria-label="Search settings"><kbd>/</kbd></div>
     <div id="sections"><p id="nothing" hidden>No settings found</p></div>
   </aside>
