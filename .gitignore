@@ -1,0 +1,8 @@
+node_modules/
+models/*.task
+models/*.task.tmp
+data/
+.env
+.env.*
+!.env.example
+.DS_Store

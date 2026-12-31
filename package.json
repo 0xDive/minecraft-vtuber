@@ -1,0 +1,18 @@
+{
+  "name": "minecraft-vtuber",
+  "version": "1.0.5",
+  "description": "Webcam face tracking for a 3D Minecraft skin VTuber model. Runs fully offline after the first install.",
+  "main": "server.js",
+  "scripts": {
+    "start": "bun server.js",
+    "postinstall": "bun scripts/get-models.js",
+    "check": "bun scripts/check-poses.mjs && bun scripts/check-relay.mjs && bun scripts/check-face.mjs && bun scripts/check-follow.mjs && bun scripts/check-cape.mjs && bun scripts/check-transparent.mjs && bun test"
+  },
+  "type": "module",
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.3",
+    "lil-gui": "^0.21.0",
+    "three": "^0.187.0"
+  },
+  "private": true
+}
