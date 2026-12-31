@@ -78,6 +78,13 @@ export const DEFAULTS = () => ({
     autoStart: false,
     neutral: { yaw: 0, pitch: 0, roll: 0, x: 0, y: 0 },
   },
+  body: {
+    enabled: true,
+    turn: 0.85,              // pelvis follows measured yaw
+    tilt: 0.8,               // pitch and lateral bend from the spine
+    legs: false,             // opt in when the whole body is in frame
+    smoothing: 0.6,
+  },
   arms: {
     enabled: true,
     shoulders: 0.7,          // blend in measured shoulder turns and tilt
@@ -172,6 +179,7 @@ function merge(base, saved) {
 // Older versions had one switch for the whole designed face: it now turns on both its eyes and its mouth...
 function upgrade(saved) {
   const s = merge(DEFAULTS(), saved), old = saved?.face?.rig;
+  if (!saved?.body && saved?.arms?.enabled === false) s.body.enabled = false;
   if (old && 'enabled' in old && !('useEyes' in old)) s.face.rig.useEyes = s.face.rig.useMouth = !!old.enabled;
   delete s.face.rig.enabled;
   // ...and one switch mirroring the whole left eye: now one per part.

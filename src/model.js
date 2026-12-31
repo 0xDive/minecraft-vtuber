@@ -2,6 +2,7 @@
 // Units: 1 world unit = 1 Minecraft pixel. The model faces +Z, Y is up,
 // feet at y = 0. The character's right side is at -X.
 import * as THREE from 'three';
+import { torsoRotation } from './body.js';
 import { composeState, skinTone } from './faces.js';
 import { Nametag } from './nametag.js';
 import { FaceRig, rigInput, mouthRow } from './facerig.js';
@@ -147,11 +148,11 @@ function buildPart(def, skin, opts) {
 }
 
 /**
- * Fake elbow: every vertex above the middle of the joint row follows the upper arm
- * (bone 0), everything below follows the forearm (bone 1). The joint row's voxels
- * straddle that line, so that row of pixels stretches when the elbow bends.
+ * Elbows and knees: vertices above the joint row follow the upper limb
+ * (bone 0), everything below follows the lower limb (bone 1). The joint row's voxels
+ * straddle that line, so that row of pixels stretches when the joint bends.
  */
-function addElbowSkin(geo, splitY) {
+function addJointSkin(geo, splitY) {
   const pos = geo.attributes.position;
   const idx = new Uint16Array(pos.count * 4), w = new Float32Array(pos.count * 4);
   for (let i = 0; i < pos.count; i++) {
@@ -209,16 +210,18 @@ export class Avatar {
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
     this.unlitMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.groups = {
-      rightLeg: new THREE.Group(), leftLeg: new THREE.Group(), torso: new THREE.Group(),
+      hips: new THREE.Group(), rightLeg: new THREE.Group(), leftLeg: new THREE.Group(), torso: new THREE.Group(),
       body: new THREE.Group(), rightArm: new THREE.Group(), leftArm: new THREE.Group(), head: new THREE.Group(),
       cape: new THREE.Group(),
     };
     const g = this.groups;
-    g.rightLeg.position.set(-2, 12, 0);
-    g.leftLeg.position.set(2, 12, 0);
+    g.hips.position.y = 12;
+    g.rightLeg.position.x = -2;
+    g.leftLeg.position.x = 2;
+    g.hips.add(g.rightLeg, g.leftLeg);
     g.torso.position.set(0, 12, 0);
     g.head.position.set(0, 12, 0);
-    this.root.add(g.rightLeg, g.leftLeg, g.torso);
+    this.root.add(g.hips, g.torso);
     g.torso.add(g.body, g.rightArm, g.leftArm, g.head, g.cape);
     g.cape.position.set(0, 12, -2);              // hangs from the top of the back
     this.cape = null;
@@ -250,24 +253,28 @@ export class Avatar {
     const row = Math.max(1, Math.min(10, Math.round(m.elbowRow)));
     const splitY = 1.5 - row;                    // middle of the joint row
     this.elbows = {};
+    this.knees = {};
     this.hairBones = null;
     for (const [name, def] of Object.entries(defs)) {
       const old = this.meshes[name];
-      if (old) { if (name !== 'head') old.geometry.dispose(); old.parent.remove(old); }
+      if (old) { if (name !== 'head') old.geometry.dispose(); old.skeleton?.dispose(); old.parent.remove(old); }
       const isArm = name === 'leftArm' || name === 'rightArm';
-      const jointed = isArm && m.elbows;
+      const isLeg = name === 'leftLeg' || name === 'rightLeg';
+      const jointed = (isArm && m.elbows) || (isLeg && settings.body.legs);
       const geo = name === 'head' ? new THREE.BufferGeometry()
         : buildPart(def, skin, this.opts);
       let mesh;
       if (jointed) {
-        addElbowSkin(geo, splitY);
+        const pivot = isArm ? splitY : -5.5;
+        addJointSkin(geo, pivot);
         mesh = new THREE.SkinnedMesh(geo, this.material);
-        const upper = new THREE.Bone(), elbow = new THREE.Bone();
-        elbow.position.set(0, splitY, 0);
-        upper.add(elbow);
+        const upper = new THREE.Bone(), joint = new THREE.Bone();
+        joint.position.y = pivot;
+        upper.add(joint);
         mesh.add(upper);
-        bindSkin(mesh, this.groups[name], [upper, elbow]);
-        this.elbows[name === 'leftArm' ? 'left' : 'right'] = elbow;
+        bindSkin(mesh, this.groups[name], [upper, joint]);
+        const joints = isArm ? this.elbows : this.knees;
+        joints[name.startsWith('left') ? 'left' : 'right'] = joint;
       } else if (name === 'head' && m.hair) {
         // The head's geometry comes later (setFace), with addHairSkin's weights for these bones.
         mesh = new THREE.SkinnedMesh(geo, this.material);
@@ -385,24 +392,37 @@ export class Avatar {
     const talk = pose.talk || 0;
 
     g.torso.rotation.set(0, pose.headYaw * follow, pose.lean + pose.headRoll * 0.15 * follow);
-    g.torso.position.y = 12 + breath * 0.35;
+    // Keep the longer supporting leg on the floor when both knees bend.
+    g.hips.rotation.y = pose.hipYaw || 0;
+    let height = 0;
+    for (const side of ['left', 'right']) {
+      const knee = this.knees[side];
+      const pitch = knee ? pose[side + 'Thigh'] || 0 : 0;
+      const spread = knee ? pose[side + 'Spread'] || 0 : 0;
+      const bend = knee ? pose[side + 'Knee'] || 0 : 0;
+      g[side + 'Leg'].rotation.set(pitch, 0, spread);
+      if (knee) knee.rotation.x = bend;
+      const upper = Math.cos(pitch) * Math.cos(spread);
+      const lower = upper * Math.cos(bend) - Math.sin(pitch) * Math.sin(bend);
+      height = Math.max(height, 5.5 * upper + 6.5 * lower);
+    }
+    g.hips.position.y = Math.max(6, height);
+    g.torso.position.y = g.hips.position.y + breath * 0.35;
     g.head.rotation.set(
       pose.headPitch + talk * (0.04 + Math.sin(t * 14) * 0.03) * a.talkBob,
       pose.headYaw * (1 - follow),
       pose.headRoll * (1 - 0.15 * follow),
       'YXZ',
     );
-    if (pose.shoulderYaw || pose.shoulderRoll) {
+    if (pose.shoulderYaw || pose.shoulderRoll || pose.spinePitch || pose.spineRoll) {
       // Preserve the tracked head orientation in world space as the torso turns under it.
       g.head.quaternion.premultiply(g.torso.quaternion);
-      g.torso.rotation.set(0, g.torso.rotation.y + (pose.shoulderYaw || 0), g.torso.rotation.z + (pose.shoulderRoll || 0));
+      torsoRotation(g.torso.rotation, pose, follow);
       g.head.quaternion.premultiply(_armQ.copy(g.torso.quaternion).invert());
     }
     const sway = a.idleSway;
     g.rightArm.rotation.set(Math.sin(t * 0.9) * 0.05 * sway, 0, -0.06 - (Math.sin(t * 1.3) * 0.03 + breath * 0.1) * sway);
     g.leftArm.rotation.set(-Math.sin(t * 0.9) * 0.05 * sway, 0, 0.06 + (Math.sin(t * 1.3 + 1) * 0.03 + breath * 0.1) * sway);
-    g.rightLeg.rotation.set(0, 0, 0);
-    g.leftLeg.rotation.set(0, 0, 0);
 
     // Tracked arms: blend from the idle pose towards the tracked rotation.
     // Arm rotations come in avatar space; the arms hang off the torso, so undo its rotation.

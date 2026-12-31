@@ -2,6 +2,7 @@
 // and maybe the face, blending in and out. It goes into the same pose stream as tracking, so
 // OBS overlays show it too.
 import * as THREE from 'three';
+import { torsoRotation } from './body.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // Arm directions for the character's RIGHT arm, in torso space (x: towards the character's left,
@@ -88,7 +89,7 @@ export class PosePlayer {
     if (def.headRoll) pose.headRoll += def.headRoll * Math.max(this.sides.left.k, this.sides.right.k);
     // Poses are in torso space; the arms are in avatar space (model.js turns the torso like this).
     const follow = settings.tracking.bodyFollow;
-    _torso.setFromEuler(_e.set(0, pose.headYaw * follow + (pose.shoulderYaw || 0), pose.lean + pose.headRoll * 0.15 * follow + (pose.shoulderRoll || 0)));
+    _torso.setFromEuler(torsoRotation(_e, pose, follow));
     const ease = 1 - Math.exp(-dt * 15);
     let shown = false;
     for (const side of ['left', 'right']) {

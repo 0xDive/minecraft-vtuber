@@ -36,10 +36,13 @@ export class WristAssist {
 
   recover(image, world, hands, aspect, min, now, handTime) {
     if (!finite(image?.[11]) || !finite(image[12]) || !valid3D(world?.[11]) || !valid3D(world[12])) return;
-    const span = distance(image[11], image[12], aspect);
+    const projected = distance(image[11], image[12], aspect);
     const width = Math.hypot(world[11].x - world[12].x, world[11].y - world[12].y);
-    if (!(aspect > 0 && span > 0.075 && span < 2 && width > 0.09 && width < 0.75)) return;
-    const scale = width / span;
+    if (!(aspect > 0 && projected > 0.075 && projected < 2 && width > 0.09 && width < 0.75)) return;
+    const scale = width / projected;
+    // Turning sideways shortens the visible shoulder line, not the arms.
+    // Use the 3D span for reach checks only. Keep the 2D conversion unchanged.
+    const span = Math.min(2 * projected, Math.hypot(width, world[11].z - world[12].z) / scale);
     const measured = [0, 1].map(side => visible(image[15 + side], min) && valid3D(world[15 + side]));
     for (let side = 0; side < 2; side++) {
       if (measured[side]) this.history[side] = {

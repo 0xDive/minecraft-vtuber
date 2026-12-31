@@ -102,3 +102,15 @@ test('a stalled body worker releases the last pose', () => {
   expect(t.poseImage).toBeNull();
   expect(t.poseWorld).toBeNull();
 });
+
+test('a turned torso does not shorten wrist reach or change the projected scale', () => {
+  const { image, world } = pose(), assist = new WristAssist();
+  Object.assign(world[11], { x: 0.08, z: 0.16 });
+  Object.assign(world[12], { x: -0.08, z: -0.16 });
+  image[11].x = 0.56; image[12].x = 0.44;
+  image[13].x = 0.70;
+  image[15] = { x: 0.84, y: 0.5, visibility: 0 };
+  assist.recover(image, world, [hand(0.86, 0.5)], 1, 0.6, 25, 20);
+  expect(image[15].assistedAt).toBe(20);
+  expect(world[15].x - world[11].x).toBeCloseTo(0.4);
+});

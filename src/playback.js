@@ -1,6 +1,7 @@
+import { bodyAxes } from './body.js';
 import { Quaternion } from 'three';
 
-const axes = ['headYaw', 'headPitch', 'headRoll', 'lean', 'shoulderYaw', 'shoulderRoll', 'talk'];
+const axes = ['headYaw', 'headPitch', 'headRoll', 'lean', 'shoulderYaw', 'shoulderRoll', ...bodyAxes, 'talk'];
 const mix = (a = 0, b = 0, k) => a + (b - a) * k;
 
 // Sender and receiver use independent monotonic clocks. Estimate their offset

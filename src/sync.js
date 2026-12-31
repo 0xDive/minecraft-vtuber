@@ -1,3 +1,4 @@
+import { bodyAxes } from './body.js';
 import { tx } from './i18n.js';
 // Talks to the local server (bun start / start.bat): shared state (settings + skin), the
 // shared background file, and a WebSocket that streams live tracking from the control page
@@ -69,7 +70,7 @@ export class Link {
 /** Pose -> compact JSON-able object (quaternions as arrays). */
 export function packPose(p, sent) {
   const arm = (a) => a && { q: a.q.toArray(), qe: a.qe.toArray(), w: +a.w.toFixed(3), seen: a.seen };
-  return {
+  const packet = {
     type: 'pose', sent,
     headYaw: p.headYaw, headPitch: p.headPitch, headRoll: p.headRoll, lean: p.lean,
     shoulderYaw: p.shoulderYaw, shoulderRoll: p.shoulderRoll,
@@ -77,4 +78,8 @@ export function packPose(p, sent) {
     arms: p.arms && { left: arm(p.arms.left), right: arm(p.arms.right) },
     expr: p.expr && Object.fromEntries(Object.entries(p.expr).map(([k, v]) => [k, +v.toFixed(2)])),
   };
+  for (const key of bodyAxes) {
+    if (Math.abs(p[key]) >= 0.0005) packet[key] = +p[key].toFixed(4);
+  }
+  return packet;
 }

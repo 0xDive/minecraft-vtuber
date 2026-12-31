@@ -23,7 +23,7 @@ export class Signals {
     this.last = null;
   }
 
-  update(t, arms, settings, now) {
+  update(t, arms, settings, now, legsSeen) {
     if (now < this.next) return;
     this.next = now + 400;
     const video = t.video, w = video.videoWidth, h = video.videoHeight;
@@ -44,6 +44,12 @@ export class Signals {
     const armLabel = tx('Arms {0}/2', count) + (fallback ? tx(' · wrist lost') : '');
     indicator('arm-signal', armLabel, count === 2 && !fallback);
     document.getElementById('arm-signal').hidden = !settings.enabled;
+    const legs = document.getElementById('leg-signal');
+    legs.hidden = legsSeen == null;
+    if (!legs.hidden) {
+      indicator('leg-signal', tx('Legs {0}/2', legsSeen), legsSeen === 2);
+      legs.title = tx('Keep hips, knees and ankles in the frame.');
+    }
     const dark = this.last < 54;
     indicator('light-signal', tx(dark ? 'Dark frame' : 'Frame brightness {0}%', Math.round(100 * this.last / 255)), !dark);
     const light = document.getElementById('light-signal');

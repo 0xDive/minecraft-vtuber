@@ -189,3 +189,48 @@ test('slow deliberate arm movements stay responsive even with noisy measurements
     }
   }
 });
+
+test('an isolated smaller wrist jump at rest needs a second camera measurement', () => {
+  const { world, step } = rig();
+  const start = step().q.clone();
+  world[15].set(0.4, 0.4, 0);
+  step();
+  for (let i = 0; i < 6; i++) expect(step(false).q.angleTo(start)).toBeLessThan(1e-6);
+  expect(step().q.angleTo(start)).toBeGreaterThan(0.01);
+});
+
+test('wrist loss and reacquisition blend into the visible elbow without snapping', () => {
+  for (const fps of [30, 60, 144]) {
+    const { image, world, settings } = rig();
+    const filter = new ArmFilter();
+    world[15].set(Math.sin(0.95) * 0.5, Math.cos(0.95) * 0.5, 0);
+    let last = 0, peak = 0;
+    for (let i = 0; i < fps * 3; i++) {
+      const t = i / fps, sample = Math.floor(t * 30 + 1e-5);
+      image[15].visibility = t >= 1 && t < 2 ? 0 : 1;
+      const arm = filter.update(image, world, settings, 1 / fps, sample, t * 1000, sample * 1000 / 30).left;
+      const angle = 2 * Math.atan2(arm.q.z, arm.q.w);
+      if (i) peak = Math.max(peak, Math.abs(angle - last) * fps);
+      if (i === fps * 2 - 1) expect(Math.abs(angle)).toBeLessThan(0.01);
+      last = angle;
+    }
+    expect(last).toBeCloseTo(0.95, 2);
+    expect(peak).toBeLessThan(8);
+  }
+});
+
+test('fast real sweeps are not mistaken for successive outliers at low body FPS', () => {
+  for (const hz of [10, 12, 15, 30]) {
+    const { image, world, settings } = rig();
+    const filter = new ArmFilter();
+    let angle;
+    for (let frame = 0; frame <= 78; frame++) {
+      const t = frame / 60, n = Math.floor(t * hz);
+      const target = Math.max(0, n / hz - 1) * 9;
+      world[15].set(0.55 * Math.sin(target), 0.55 * Math.cos(target), 0);
+      const { q } = filter.update(image, world, settings, 1 / 60, n, t * 1000, n * 1000 / hz).left;
+      angle = 2 * Math.atan2(q.z, q.w);
+    }
+    expect(angle).toBeGreaterThan(1.9);
+  }
+});

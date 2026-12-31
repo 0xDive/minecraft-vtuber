@@ -145,7 +145,7 @@ export function wireWorkspace(app, gui) {
   search.oninput = filter;
   document.addEventListener('keydown', e => {
     if (app.studio.open || app.editor.open || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === '/' && !e.target.matches('input, select, textarea')) {
+    if (e.key === '/' && !e.target.matches('input:not([type=checkbox],[type=range]), select, textarea')) {
       e.preventDefault();
       if (document.body.classList.contains('hide-ui')) app.toggleUi();
       document.body.classList.remove('collapsed');

@@ -116,19 +116,31 @@ export function buildGui(app) {
   // ---- Tracking
   const motion = capture.addFolder('Motion', 'capture');
   motion.add(s.tracking, 'response', { [tx('Adaptive')]: 'adaptive', [tx('Classic')]: 'classic' }).name(tx('Response')).onChange(save);
-  const reArms = () => { save(); app.applyArms(); };
+  const reTrack = () => { save(); app.applyBodyTracking(); };
   fIn.add(s.tracking, 'mirror').name(tx('Mirror (like a mirror)')).onChange(save);
   fIn.add(s.tracking, 'showPreview').name(tx('Show webcam preview')).onChange(() => { app.applyScene(); save(); });
   motion.add(s.tracking, 'smoothing', 0, 0.95, 0.01).name(tx('Head smoothing')).onChange(save);
-  motion.add(s.arms, 'enabled').name(tx('Track arms')).onChange(reArms);
+  motion.add(s.arms, 'enabled').name(tx('Track arms')).onChange(reTrack);
   motion.add(s.arms, 'smoothing', 0, 0.95, 0.01).name(tx('Arm smoothing')).onChange(save);
-  motion.add(s.arms, 'handAssist').name(tx('Wrist assist')).onChange(reArms);
+  motion.add(s.arms, 'handAssist').name(tx('Wrist assist')).onChange(reTrack);
   motion.add(s.arms, 'straight').name(tx('Straight arms (no twist)')).onChange(() => { armControls(); save(); });
   const calibrate = fIn.add({ run: () => app.calibrate() }, 'run').name(tx('Calibrate')).input;
   calibrate.id = 'btn-cal';
   calibrate.title = tx('Look straight at the camera, then press. Keyboard: C');
   calibrate.insertAdjacentHTML('afterbegin', icon('target'));
   calibrate.insertAdjacentHTML('beforeend', '<kbd>C</kbd>');
+  const body = capture.addFolder('Body and legs', 'person');
+  body.add(s.body, 'enabled').name(tx('Track torso')).onChange(reTrack);
+  body.add(s.arms, 'shoulders', 0, 1, 0.05).name(tx('Shoulder tracking')).onChange(save);
+  body.add(s.body, 'turn', 0, 1, 0.05).name(tx('Hip rotation')).onChange(save);
+  body.add(s.body, 'tilt', 0, 1, 0.05).name(tx('Torso lean')).onChange(save);
+  body.add(s.body, 'legs').name(tx('Track legs')).onChange(enabled => {
+    if (enabled) s.model.showLegs = true;
+    app.rebuildModel();
+    app.refreshGui();
+    reTrack();
+  });
+  body.add(s.body, 'smoothing', 0, 1, 0.05).name(tx('Body smoothing')).onChange(save);
   const fTrack = capture.addFolder('Face tracking', 'face');
   fTrack.add(s.tracking, 'overlay', { [tx('Face outline')]: 'contours', [tx('Full mesh')]: 'mesh', [tx('Points')]: 'points', [tx('Off')]: 'off' }).name(tx('Tracking overlay')).onChange(save);
   fTrack.add(s.tracking, 'previewSize', { [tx('Small')]: 'small', [tx('Medium')]: 'medium', [tx('Large')]: 'large' }).name(tx('Preview size')).onChange(() => { app.applyScene(); save(); });
@@ -147,8 +159,7 @@ export function buildGui(app) {
   // ---- Arms
   const fArms = capture.addFolder('Arm & hand tracking', 'gestures');
   const maxBend = fArms.add(s.arms, 'maxBend', 10, 125, 5).name(tx('Max elbow bend (°)')).onChange(save);
-  fArms.add(s.arms, 'shoulders', 0, 1, 0.05).name(tx('Shoulder tracking')).onChange(save);
-  fArms.add(s.arms, 'quality', { [tx('Lite (fast)')]: 'lite', [tx('Full (more accurate)')]: 'full' }).name(tx('Body tracker')).onChange(reArms);
+  fArms.add(s.arms, 'quality', { [tx('Lite (fast)')]: 'lite', [tx('Full (more accurate)')]: 'full' }).name(tx('Body tracker')).onChange(reTrack);
   const aim = fArms.add(s.arms, 'aim', { [tx('Shoulder -> wrist')]: 'wrist', [tx('Shoulder -> elbow')]: 'elbow' }).name(tx('Straight arm points at')).onChange(save);
   const twist = fArms.add(s.arms, 'handTwist').name(tx('Follow palm rotation')).onChange(() => { armControls(); save(); });
   const twistAmount = fArms.add(s.arms, 'twistAmount', 0, 1.5, 0.05).name(tx('Twist amount')).onChange(save);

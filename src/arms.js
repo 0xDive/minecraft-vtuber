@@ -1,6 +1,7 @@
 // Arm rotations are in avatar space. The elbow, when enabled, is a single
 // local hinge. No hand landmark can twist the mesh across the elbow seam.
 import * as THREE from 'three';
+import { MotionAxis } from './body.js';
 
 const LEFT = { shoulder: 11, elbow: 13, wrist: 15, pinky: 17, index: 19 };
 const RIGHT = { shoulder: 12, elbow: 14, wrist: 16, pinky: 18, index: 20 };
@@ -17,6 +18,8 @@ function armState() {
     q: new THREE.Quaternion(), qe: new THREE.Quaternion(), base: new THREE.Quaternion(),
     w: 0, seen: false, missing: 0, wristMissing: 0, twist: 0, bend: 0,
     velocity: new THREE.Vector3(), trend: new THREE.Vector3(), travel: 0, intermediate: new THREE.Quaternion(),
+    lastWrist: new THREE.Vector3(), lastElbow: new THREE.Vector3(),
+    recoveryStart: new THREE.Quaternion(), recovery: 0,
     lastAim: new THREE.Vector3(), lastBend: 0, pending: null,
   };
 }
@@ -72,7 +75,7 @@ function follow(arm, sm, dt, now, first, classic) {
     arm.intermediate.copy(arm.q);
     return;
   }
-  const speed = arm.velocity.length();
+  const speed = arm.recovery > 0 ? 0 : arm.velocity.length();
   const moving = smoothstep(speed, 0.45, 1.55);
   // Fill the gap until the next sample. Never extrapolate far past a stop.
   if (moving && sm) {
@@ -116,19 +119,35 @@ function solve(arm, s, elbows, wrist, palm, offset, dt, sample, now, sampledAt, 
   const reach = wrist && (!toWrist || W.distanceToSquared(S) > 0.005);
   arm.wristMissing = reach ? 0 : arm.wristMissing + dt;
 
-  // If the wrist passes the shoulder, its tiny displacement has no reliable
-  // direction. Keep the last aim briefly, then use the visible elbow.
-  aim.subVectors(E, S);
+  // In a short wrist occlusion, keep the last wrist-to-elbow offset as
+  // the upper arm moves. Gradually let the visible elbow take over.
+  const elbowAim = dir.subVectors(E, S).normalize();
+  aim.copy(elbowAim);
   if (toWrist) {
     if (reach) aim.subVectors(W, S);
-    else if (!first && arm.wristMissing < 0.12) aim.copy(arm.lastAim);
+    else if (!first && arm.wristMissing < 0.36 && arm.lastWrist.lengthSq() > 0) {
+      aim.copy(arm.lastWrist);
+      if (arm.lastElbow.lengthSq() > 0 && elbowAim.lengthSq() > 0) {
+        aim.applyQuaternion(turn.setFromUnitVectors(arm.lastElbow, elbowAim));
+      }
+      if (elbowAim.lengthSq() > 0) {
+        const blend = smoothstep(arm.wristMissing, 0.10, 0.36);
+        turn.setFromUnitVectors(aim, elbowAim);
+        aim.applyQuaternion(swing.identity().slerp(turn, blend));
+      }
+    }
   }
   if (aim.lengthSq() < 1e-6) return false;
   aim.normalize();
 
   // A single swapped joint should not pull a waving hand across the body.
-  // Confirm big jumps on a second camera sample, never a repeated render.
-  if (!first && arm.lastAim.dot(aim) < 0.35) {
+  // Allow a wider step if earlier samples already showed a fast sweep.
+  const elapsed = clamp((sampledAt - (arm.measuredAt ?? sampledAt)) / 1000, 0, 0.15);
+  // At 10-12 body samples per second even a real turn can span 50 degrees.
+  // Never gate a step smaller than the joint's normal speed limit allows.
+  const allowed = Math.max(10 * elapsed + 0.06, 0.42 + elapsed * (3 + arm.velocity.length()));
+  const limit = classic ? 1.21 : Math.min(1.21, allowed);
+  if (!first && arm.lastAim.dot(aim) < Math.cos(limit)) {
     if (!arm.pending || arm.pending.dot(aim) < 0.8) {
       arm.pending = aim.clone();
       arm.pendingSample = sample;
@@ -137,7 +156,20 @@ function solve(arm, s, elbows, wrist, palm, offset, dt, sample, now, sampledAt, 
     if (sample !== undefined && arm.pendingSample === sample) return true;
   }
   arm.pending = null;
+  if (toWrist && reach) {
+    arm.lastWrist.copy(aim);
+    arm.lastElbow.copy(elbowAim);
+  } else if (first || !toWrist) arm.lastWrist.set(0, 0, 0);
   const source = toWrist && reach ? (arm.assistedAt != null ? 'hand' : 'wrist') : 'elbow';
+  // Blend a recovered wrist from the displayed arm orientation. Keep the
+  // raw measurements separate so the blend cannot generate false velocity.
+  if (first || !toWrist || classic) arm.recovery = 0;
+  else if (reach && (arm.source === 'elbow' || arm.missing > 0.08) && arm.lastAim.dot(aim) < 0.97) {
+    arm.recoveryStart.copy(arm.q);
+    arm.intermediate.copy(arm.q);
+    arm.duration = Math.min(0.3, 0.085 + 0.14 * arm.lastAim.angleTo(aim));
+    arm.recovery = arm.duration;
+  }
   measureMotion(arm, sample, sampledAt, first || arm.missing > 0 || arm.source !== source);
   arm.source = source;
   arm.lastAim.copy(aim);
@@ -184,6 +216,10 @@ function solve(arm, s, elbows, wrist, palm, offset, dt, sample, now, sampledAt, 
 
   arm.twist = first ? twist : arm.twist + step(twist - arm.twist, sm, dt, 5);
   target.copy(arm.base).multiply(turn.setFromAxisAngle(Y, arm.twist));
+  if (arm.recovery > 0) {
+    arm.recovery = Math.max(0, arm.recovery - dt);
+    target.slerp(arm.recoveryStart, smoothstep(arm.recovery, 0, arm.duration));
+  }
   follow(arm, sm, dt, now, first, classic);
   if (first) arm.bend = bend;
   else if (elbows && !wrist) arm.bend += (bend - arm.bend) * (1 - Math.exp(-dt * 4));
@@ -249,34 +285,30 @@ export function shoulderAngles(image, world, threshold) {
   }
   const dx = l.x - r.x, dy = r.y - l.y, dz = l.z - r.z;
   // Reject crossed shoulders and collapsed landmarks at extreme viewing angles.
-  if (!(dx > 0.08 && Number.isFinite(dy) && Number.isFinite(dz))) return null;
-  return { yaw: Math.atan2(dz, dx), roll: Math.atan2(dy, Math.hypot(dx, dz)) };
+  const span = Math.hypot(dx, dz);
+  if (!(dx > 0.025 && span > 0.12 && span < 0.8 && Number.isFinite(dy))) return null;
+  return { yaw: Math.atan2(dz, dx), roll: Math.atan2(dy, span) };
 }
 
 export class ShoulderFilter {
-  yaw = 0;
-  roll = 0;
-  missing = 0;
+  yaw = new MotionAxis();
+  roll = new MotionAxis();
 
-  apply(pose, image, world, settings, dt) {
-    const { tracking: tr, arms } = settings;
-    const strength = arms.enabled && arms.shoulders;
+  apply(pose, image, world, settings, dt, seq) {
+    const { tracking: tr, arms, body } = settings;
+    const strength = body.enabled && arms.shoulders;
     const sample = strength && shoulderAngles(image, world, arms.minVisibility);
+    const smooth = clamp(body.smoothing, 0, 1);
+    let yaw = null, roll = null;
     if (sample) {
-      this.missing = 0;
       const n = tr.neutral.shoulders;
       const sign = tr.mirror ? -1 : 1;
-      const yaw = THREE.MathUtils.clamp((sample.yaw - (n?.yaw || 0)) * sign, -0.85, 0.85);
-      const roll = THREE.MathUtils.clamp((sample.roll - (n?.roll || 0)) * sign, -0.42, 0.42);
-      // Offsets from the existing head-follow animation. Preserve lateral lean.
-      const k = 1 - Math.exp(-dt * 11);
-      this.yaw += ((yaw - pose.headYaw * tr.bodyFollow) * strength - this.yaw) * k;
-      this.roll += ((roll - pose.headRoll * tr.bodyFollow * 0.15) * strength - this.roll) * k;
-    } else if (!strength || (this.missing += dt) > 0.12) {
-      this.yaw *= Math.exp(-dt * 6);
-      this.roll *= Math.exp(-dt * 6);
+      // Subtract the existing head-follow animation before blending in the
+      // measured shoulder line so a turn is not applied twice.
+      yaw = (clamp((sample.yaw - (n?.yaw || 0)) * sign, -1.32, 1.32) - pose.headYaw * tr.bodyFollow) * strength;
+      roll = (clamp((sample.roll - (n?.roll || 0)) * sign, -0.42, 0.42) - pose.headRoll * tr.bodyFollow * 0.15) * strength;
     }
-    pose.shoulderYaw = this.yaw;
-    pose.shoulderRoll = this.roll;
+    pose.shoulderYaw = this.yaw.update(yaw, seq, dt, smooth);
+    pose.shoulderRoll = this.roll.update(roll, seq, dt, smooth);
   }
 }

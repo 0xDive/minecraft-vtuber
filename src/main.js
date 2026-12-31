@@ -16,6 +16,7 @@ import { FaceEditor } from './editor.js';
 import { FaceStudio } from './studio.js';
 import { autoPatches, defaultSkinPatches } from './faces.js';
 import { drawOverlay, drawBody } from './overlay.js';
+import { BodyFilter, bodyAngles } from './body.js';
 import { ArmFilter, ShoulderFilter, shoulderAngles } from './arms.js';
 import { PosePlayback } from './playback.js';
 import { PosePlayer, POSES } from './poses.js';
@@ -101,11 +102,12 @@ class App {
       console.warn('Wrist assist unavailable', err);
       this.toast(tx('Wrist assist unavailable. Standard arm tracking is still active.'), true);
     };
-    this.tracker.onBodyError = (err) => this.toast(tx('Arm tracking stopped: {0}', errorText(err)), true);
+    this.tracker.onBodyError = (err) => this.toast(tx('Body tracking stopped: {0}', errorText(err)), true);
     this.tracker.onEnded = () => this.reconnectCamera();
     this.filter = new PoseFilter();
     this.armFilter = new ArmFilter();
     this.shoulders = new ShoulderFilter();
+    this.bodyFilter = new BodyFilter();
     this.poses = new PosePlayer();
     this.mic = new Mic();
     this.gate = new MouthGate();
@@ -263,7 +265,7 @@ class App {
       this.cape = state.cape && DATA_IMAGE.test(state.cape) ? await capeFromDataURL(state.cape).catch(() => null) : null;
       capeChanged = true;
     }
-    const key = (s) => JSON.stringify([s.model, s.face, s.skin.arms]);
+    const key = (s) => JSON.stringify([s.model, s.face, s.skin.arms, s.body.legs]);
     const rebuild = skinChanged || key(next) !== key(this.settings);
     const camChanged = JSON.stringify(next.scene.camera) !== JSON.stringify(this.settings.scene.camera);
     this.settings = next;
@@ -357,12 +359,13 @@ class App {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     let pose = this.filter.update(this.tracker.running ? this.tracker.raw : null, this.settings, dt, now, this.tracker.seq);
-    this.shoulders.apply(pose, this.tracker.poseImage, this.tracker.poseWorld, this.settings, dt);
     const { poseImage, poseWorld, bodySeq, bodyTime } = this.tracker;
+    this.shoulders.apply(pose, poseImage, poseWorld, this.settings, dt, bodySeq);
+    this.bodyFilter.apply(pose, poseImage, poseWorld, this.settings, dt, bodySeq);
     pose.arms = this.armFilter.update(this.tracker.running ? poseImage : null, poseWorld, this.settings, dt, bodySeq, now, bodyTime);
     if (this.tracker.running) {
       if (!hidden && !this.camStarting && !document.body.classList.contains('hide-ui')) {
-        this.signals.update(this.tracker, pose.arms, this.settings.arms, now);
+        this.signals.update(this.tracker, pose.arms, this.settings.arms, now, this.settings.body.legs ? this.bodyFilter.legsSeen : null);
       }
       if (fresh && preview && !hidden && this.tracker.frame) this.drawPreview(pose);
     }
@@ -451,7 +454,7 @@ class App {
     s.arms.quality = 'lite'; s.arms.handAssist = false;
     s.lighting.shadows = false;
     s.tracking.overlay = s.tracking.overlay === 'mesh' ? 'contours' : s.tracking.overlay;
-    this.applyPerf(); this.applyLighting(); this.applyArms(); this.save();
+    this.applyPerf(); this.applyLighting(); this.applyBodyTracking(); this.save();
     for (const c of this.gui.controllersRecursive()) c.updateDisplay();
     this.toast(tx('Fast preset applied: Lite body tracker, body every 3rd frame, 75% resolution, no shadows'));
   }
@@ -639,7 +642,7 @@ class App {
       }
       await this.loadTracker();
       // Reapply on every camera start so failed arm/hand workers can recover.
-      await this.applyArms();
+      await this.applyBodyTracking();
       const p = this.settings.perf;
       await this.tracker.start(this.settings.tracking.deviceId, { fps: p.cameraFps, res: p.cameraRes });
       const cam = this.tracker.cameraInfo;
@@ -813,18 +816,19 @@ class App {
     return this.trackerReady;
   }
 
-  async applyArms() {
-    const a = this.settings.arms;
+  async applyBodyTracking() {
+    const { arms: a, body } = this.settings;
+    const enabled = a.enabled || body.enabled || body.legs;
     if (!this.tracker.ready) return;   // not loaded yet: applied when the webcam first starts
     try {
-      if (a.enabled && this.tracker.body?.kind !== a.quality) this.status(tx('Loading arm tracking ({0})…', a.quality), 'warn');
-      await this.tracker.setPose(a.enabled ? a.quality : null);
+      if (enabled && this.tracker.body?.kind !== a.quality) this.status(tx('Loading body tracking ({0})…', a.quality), 'warn');
+      await this.tracker.setPose(enabled ? a.quality : null);
       this.tracker.setHands(a.enabled && a.handAssist);
       if (!a.enabled) this.armFilter.reset();
-      if (a.enabled && !this.tracker.running) this.status(tx('Camera off'), 'warn');
+      if (enabled && !this.tracker.running) this.status(tx('Camera off'), 'warn');
     } catch (e) {
       console.error(e);
-      this.toast(tx('Arm tracking failed to load: {0}', errorText(e)), true);
+      this.toast(tx('Body tracking failed to load: {0}', errorText(e)), true);
     }
   }
 
@@ -834,8 +838,8 @@ class App {
     const t = this.tracker;
     const lost = !t.landmarks;
     drawOverlay($('overlay'), t.frame, lost ? t.lastLandmarks : t.landmarks, { style: tr.overlay, lost });
-    if (this.settings.arms.enabled && tr.overlay !== 'off') {
-      drawBody($('overlay'), t.poseImage, { minVisibility: this.settings.arms.minVisibility, arms: pose.arms, mirror: tr.mirror });
+    if (t.poseImage && tr.overlay !== 'off') {
+      drawBody($('overlay'), t.poseImage, { minVisibility: this.settings.arms.minVisibility, arms: this.settings.arms.enabled ? pose.arms : null, legs: this.settings.body.legs, mirror: tr.mirror });
     }
     const deg = (r) => `${Math.round((r * 180) / Math.PI)}°`;
     const tag = $('preview-tag');
@@ -848,15 +852,24 @@ class App {
 
   calibrate() {
     const r = this.tracker.raw;
-    if (!r) return this.toast(tx('Start the webcam and face the camera first'), true);
     const shoulders = shoulderAngles(this.tracker.poseImage, this.tracker.poseWorld, this.settings.arms.minVisibility);
+    const body = bodyAngles(this.tracker.poseImage, this.tracker.poseWorld, this.settings.arms.minVisibility);
+    if (!r && !shoulders) return this.toast(tx('Start the webcam and face the camera first'), true);
+    const neutral = this.settings.tracking.neutral;
+    if (!r) {
+      neutral.shoulders = shoulders;
+      if (body?.pitch != null) neutral.body = body;
+      this.save();
+      return this.toast(tx(body?.pitch != null ? 'Body calibrated, face unchanged' : 'Shoulders calibrated, face unchanged'));
+    }
     this.settings.tracking.neutral = {
-      shoulders: shoulders || this.settings.tracking.neutral.shoulders,
+      body: body?.pitch != null ? body : neutral.body,
+      shoulders: shoulders || neutral.shoulders,
       yaw: r.yaw, pitch: r.pitch, roll: r.roll, x: r.x, y: r.y,
       gazeX: r.gazeX, gazeY: r.gazeY,
       gazeLX: r.gazeLX, gazeLY: r.gazeLY, gazeRX: r.gazeRX, gazeRY: r.gazeRY, browL: r.browL, browR: r.browR, smile: r.smile, blinkL: r.blinkL, blinkR: r.blinkR };   // your resting face, for the designed face
     this.save();
-    this.toast(shoulders ? tx('Face and shoulders calibrated') : tx('Face calibrated'));
+    this.toast(body?.pitch != null ? tx('Face and body calibrated') : shoulders ? tx('Face and shoulders calibrated') : tx('Face calibrated'));
   }
 
   // ---------------------------------------------------------------- settings files
@@ -931,7 +944,7 @@ class App {
       if (f) this.loadImageFile(f);
     });
     window.addEventListener('keydown', (e) => {
-      if (e.target.matches('input, select, textarea') || this.studio.open || this.editor.open) return;
+      if (e.target.matches('input:not([type=checkbox],[type=range]), select, textarea') || this.studio.open || this.editor.open) return;
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const key = shortcut(e.key);
       if (key === 'h') return this.toggleUi();

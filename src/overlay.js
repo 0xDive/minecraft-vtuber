@@ -33,12 +33,13 @@ function lines(ctx, lm, conns, w, h) {
   ctx.stroke();
 }
 
-// Upper-body skeleton: shoulders, arms, hands, and down to the hips.
+// Only draw the limb chains enabled in the capture settings.
 const BODY = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [15, 17], [15, 19], [15, 21], [17, 19],
-  [16, 18], [16, 20], [16, 22], [18, 20], [11, 23], [12, 24], [23, 24]];
+  [16, 18], [16, 20], [16, 22], [18, 20], [11, 23], [12, 24], [23, 24],
+  [23, 25], [24, 26], [25, 27], [26, 28]];
 
-/** Draw the tracked arms. arms: ArmFilter.arms (which sides are tracked), mirror: swap colours. */
-export function drawBody(canvas, landmarks, { minVisibility, arms, mirror }) {
+/** Mark the tracked limbs on the camera preview. */
+export function drawBody(canvas, landmarks, { minVisibility, arms, legs, mirror }) {
   if (!landmarks || !canvas.width) return;
   const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
   const lw = Math.max(1, w / 320);
@@ -48,16 +49,19 @@ export function drawBody(canvas, landmarks, { minVisibility, arms, mirror }) {
   ctx.lineCap = 'round';
   for (const [a, b] of BODY) {
     if (!ok(a) || !ok(b)) continue;
-    const isArm = a >= 13 || b >= 13 ? a < 23 && b < 23 : false;
-    ctx.strokeStyle = isArm ? (tracked(a) ? 'rgba(120,170,255,0.95)' : 'rgba(160,160,170,0.6)') : 'rgba(200,200,210,0.5)';
-    ctx.lineWidth = lw * (isArm ? 3 : 2);
+    const isArm = b >= 13 && b < 23;
+    const isLeg = b >= 25;
+    if ((isArm && !arms) || (isLeg && !legs)) continue;
+    ctx.strokeStyle = isLeg ? '#68e4b1' : isArm ? (tracked(a) ? 'rgba(120,170,255,0.95)' : 'rgba(160,160,170,0.6)') : 'rgba(200,200,210,0.5)';
+    ctx.lineWidth = lw * (isArm || isLeg ? 3 : 2);
     ctx.beginPath();
     ctx.moveTo(landmarks[a].x * w, landmarks[a].y * h);
     ctx.lineTo(landmarks[b].x * w, landmarks[b].y * h);
     ctx.stroke();
   }
   ctx.fillStyle = '#ffffff';
-  for (const i of [11, 12, 13, 14, 15, 16]) {
+  for (const i of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+    if ((i >= 13 && i < 23 && !arms) || (i >= 25 && !legs)) continue;
     if (!ok(i)) continue;
     const x = landmarks[i].x * w, y = landmarks[i].y * h;
     ctx.beginPath(); ctx.arc(x, y, lw * 3, 0, Math.PI * 2); ctx.fill();
