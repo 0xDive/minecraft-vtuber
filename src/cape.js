@@ -1,3 +1,4 @@
+import { tx } from './i18n.js';
 // Capes: official ones (via the local server's cache of textures.minecraft.net)
 // and your own uploads. Cape textures use Minecraft's cape layout: a 10×16×1 box
 // at (0,0), so the outside face is the 10×16 block at (1,1).
@@ -23,7 +24,7 @@ export function prepareCape(img) {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
   const scale = capeScale(w, h);
-  if (!scale) throw new Error(`Not a cape: expected 64×32, 46×22 or 22×17 (or HD multiples up to ${MAX_SKIN_SIZE} wide as 64×32), got ${w}×${h}`);
+  if (!scale) throw new Error(tx('Not a cape: expected 64×32, 46×22 or 22×17 (or HD multiples up to {0} wide as 64×32), got {1}×{2}', MAX_SKIN_SIZE, w, h));
   // Normalise onto a 64×32 (×scale) canvas so the model code sees one layout.
   const canvas = document.createElement('canvas');
   canvas.width = 64 * scale; canvas.height = 32 * scale;
@@ -49,7 +50,7 @@ export async function capeFromDataURL(url) {
 /** Official cape list from the server: { offline, capes: [{ name, group, hash, cached }] } */
 export async function fetchCapeCatalog() {
   const r = await fetch('/api/capes');
-  if (!r.ok) throw new Error(`Could not load the cape list (${r.status})`);
+  if (!r.ok) throw new Error(tx('Could not load the cape list ({0})', r.status));
   return r.json();
 }
 

@@ -1,3 +1,4 @@
+import { tx } from './i18n.js';
 // Background image / video behind the 3D view. The file is kept in IndexedDB
 // (photos and videos are too big for localStorage) so it survives reloads.
 
@@ -11,7 +12,7 @@ function db() {
     req.onerror = () => reject(req.error);
   });
 }
-async function tx(mode, fn) {
+async function transaction(mode, fn) {
   const d = await db();
   return new Promise((resolve, reject) => {
     const t = d.transaction(STORE, mode);
@@ -20,9 +21,9 @@ async function tx(mode, fn) {
     t.onerror = () => { reject(t.error); d.close(); };
   });
 }
-export const loadBackgroundFile = () => tx('readonly', (s) => s.get(KEY)).catch(() => null);
-export const saveBackgroundFile = (blob) => tx('readwrite', (s) => s.put(blob, KEY));
-export const clearBackgroundFile = () => tx('readwrite', (s) => s.delete(KEY));
+export const loadBackgroundFile = () => transaction('readonly', (s) => s.get(KEY)).catch(() => null);
+export const saveBackgroundFile = (blob) => transaction('readwrite', (s) => s.put(blob, KEY));
+export const clearBackgroundFile = () => transaction('readwrite', (s) => s.delete(KEY));
 
 /** Owns the #bg element: shows an image or a looping video with fit/blur/dim. */
 export class Background {
@@ -40,7 +41,7 @@ export class Background {
 
   /** Use a File/Blob (stored for next time unless store = false). */
   async setFile(blob, store = true) {
-    if (!/^(image|video)\//.test(blob.type)) throw new Error('That file is not an image or video');
+    if (!/^(image|video)\//.test(blob.type)) throw new Error(tx('That file is not an image or video'));
     if (store) await saveBackgroundFile(blob);
     this.blob = blob;
     if (this.url) URL.revokeObjectURL(this.url);

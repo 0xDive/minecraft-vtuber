@@ -1,3 +1,4 @@
+import { translateTemplate, tx, language } from './i18n.js';
 // Face designer: a full-screen page for the designed face (facerig.js). Paint each part on its own
 // pixel grid, drag it into place on the face, and choose how it follows your face.
 import { drawFace, rigInput, spriteCanvas, spriteChanged, resizeSprite, mirrorSide, partBox, box, RIG_DEFAULTS, RES, rigEdits } from './facerig.js';
@@ -65,6 +66,7 @@ export class FaceStudio {
             ${TESTS.map(([k, t, lo]) => `<label class="st-f">${t}<input type="range" data-test="${k}" min="${lo}" max="1" step="0.01" value="0"><input type="number" class="st-num" min="${lo}" max="1" step="0.01" value="0"></label>`).join('')}</div>
         </section>
       </div>`;
+    translateTemplate(this.el);
     document.body.appendChild(this.el);
     const q = (s) => this.el.querySelector(s);
     this.grid = q('.st-grid');
@@ -109,7 +111,7 @@ export class FaceStudio {
         const w = dim === 'w' ? n : s.w, h = dim === 'h' ? n : s.h;
         if (rigPixels(this.rig) - s.w * s.h + w * h > MAX_PIXELS) {
           e.target.value = s[dim];
-          return this.app.toast(`Too many pixels: the designed face can have ${MAX_PIXELS.toLocaleString()} in all, so it stays small enough to send to OBS. Make another part smaller first.`, true);
+          return this.app.toast(tx('The whole face is limited to {0} pixels for OBS. Make another part smaller first.', MAX_PIXELS.toLocaleString(language)), true);
         }
         t.owner[t.key] = resizeSprite(s, w, h);
         this.changed();
@@ -274,11 +276,11 @@ export class FaceStudio {
   field([obj, key, label, type, a, b, c]) {
     const row = document.createElement('label');
     row.className = 'st-f';
-    row.append(label);
+    row.append(tx(label));
     let input;
     if (type === 'select') {
       input = document.createElement('select');
-      input.innerHTML = Object.entries(a).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+      input.innerHTML = Object.entries(a).map(([v, t]) => `<option value="${v}">${tx(t)}</option>`).join('');
       input.value = obj[key] ?? Object.keys(a)[0];   // unset: the first option is the default
     } else {
       input = document.createElement('input');
@@ -313,9 +315,9 @@ export class FaceStudio {
     box.replaceChildren(...this.fields().map((f) => this.field(f)));
     if (this.part === 'face') {
       const reset = document.createElement('button');
-      reset.textContent = 'Start over with the default face';
+      reset.textContent = tx('Start over with the default face');
       reset.onclick = () => {
-        if (!confirm('Replace your designed face with the default one?')) return;
+        if (!confirm(tx('Replace your designed face with the default one?'))) return;
         Object.assign(this.rig, { ...RIG_DEFAULTS(), useEyes: this.rig.useEyes, useMouth: this.rig.useMouth });   // in place: the menu checkbox is bound to it
         this.changed();
         this.refresh();
@@ -367,7 +369,7 @@ export class FaceStudio {
     this.el.querySelector('.st-tabs').hidden = !(this.part === 'mouth' && r.mouth.style === 'paint');
     this.el.querySelectorAll('[data-shape]').forEach((b) => b.classList.toggle('on', b.dataset.shape === this.shape));
     const s = this.sprite;
-    this.el.querySelector('.st-help').textContent = PARTS[this.part].help + (this.part === 'mouth' && !s ? ' Choose "Painted shapes" to paint it yourself.' : '');
+    this.el.querySelector('.st-help').textContent = tx(PARTS[this.part].help) + (this.part === 'mouth' && !s ? ' ' + tx('Choose "Painted shapes" to paint it yourself.') : '');
     for (const el of this.el.querySelectorAll('.st-grid-wrap, .st-tools, .st-swatches')) el.hidden = !s;
     if (s) { this.el.querySelector('.st-w').value = s.w; this.el.querySelector('.st-h').value = s.h; }
     this.el.querySelector('.st-size').hidden = this.part === 'skin';   // the skin's face is sized by the skin

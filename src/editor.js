@@ -1,3 +1,4 @@
+import { translateTemplate, tx } from './i18n.js';
 // Pixel editor for the expression faces (Normal / Eyes closed / Talking / Loud).
 import { FACE_STATES, HEAD_SIDES, emptyPatch, composeState, visibleFace, facePalette, autoPatches, patchSize, editPatch, resizePatch } from './faces.js';
 
@@ -54,6 +55,7 @@ export class FaceEditor {
         <label><input type="checkbox" class="fe-preview" checked> Show on model while editing</label>
       </div>
       <p class="fe-hint">Squares with a corner mark are painted for this face. Everything else comes from your skin.<br>Sunglasses or a mask on the outer layer? Set Eyes closed to paint on the inner layer.<br>Left click paints, right click goes back to the skin, Alt + click picks a colour.</p>`;
+    translateTemplate(this.el);
     document.body.appendChild(this.el);
     this.canvas = this.el.querySelector('canvas');
     this.ctx = this.canvas.getContext('2d');
@@ -169,12 +171,18 @@ export class FaceEditor {
     this.el.querySelector('.fe-sides').hidden = !this.wholeHead;
     this.el.querySelectorAll('[data-side]').forEach((b) => b.classList.toggle('on', b.dataset.side === this.side));
     const rig = this.app.settings.face.rig, eyes = !!rig?.useEyes, mouth = !!rig?.useMouth;
-    const off = state.id === 'blink' ? eyes && 'eyes' : state.id === 'neutral' ? eyes && mouth && 'eyes and mouth' : mouth && 'mouth';
-    this.el.querySelector('.fe-help').textContent = state.help + (off
-      ? ` The designed ${off} ${off === 'mouth' ? 'is' : 'are'} on, so this face isn't used (Expressions → Use designed ${off === 'mouth' ? 'mouth' : 'eyes'}).`
-      : state.id === 'neutral' && (eyes || mouth) ? ` The designed ${eyes ? 'eyes are' : 'mouth is'} on, so only this face's ${eyes ? 'mouth' : 'eye'} rows are used.` : '');
+    let hint = '';
+    if (state.id === 'neutral') {
+      if (eyes && mouth) hint = tx('Both eyes and mouth are controlled by the face designer.');
+      else if (eyes) hint = tx('Only the mouth rows are used. The designer controls the eyes.');
+      else if (mouth) hint = tx('Only the eye rows are used. The designer controls the mouth.');
+    } else if (state.id === 'blink') {
+      if (eyes) hint = tx('Disable designed eyes in Expressions to use this face.');
+    } else if (mouth) hint = tx('Disable designed mouth in Expressions to use this face.');
+    this.el.querySelector('.fe-help').textContent = [tx(state.help), hint].filter(Boolean).join(' ');
     const copy = this.el.querySelector('.fe-copy');
-    copy.innerHTML = '<option value="">Copy from…</option>' + FACE_STATES.filter((s) => s.id !== this.tab).map((s) => `<option value="${s.id}">${s.label}</option>`).join('');
+    copy.replaceChildren(new Option(tx('Copy from…'), ''), ...FACE_STATES
+      .filter(s => s.id !== this.tab).map(s => new Option(tx(s.label), s.id)));
     this.el.querySelector('.fe-layer').value = this.layer;
     this.refreshTools();
     this.refreshSwatches();

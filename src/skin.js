@@ -1,6 +1,10 @@
+import { tx } from './i18n.js';
 // Skin loading: file upload, legacy 64x32 conversion,
 // slim-arm detection, and a built-in placeholder skin.
 import { faceSpecs } from './model.js';
+
+// A dropped PNG with different dimensions may be a cape or background.
+export class InvalidSkinFormat extends Error {}
 
 const SKIN_KEY = 'mcvt.skin.v1';
 
@@ -22,28 +26,28 @@ export function validSkinSize(w, h) {
  */
 export function checkSkinPng(bytes) {
   if (bytes.length < 24 || PNG_SIGNATURE.some((b, i) => bytes[i] !== b)) {
-    throw new Error('Not a Minecraft skin: skins are PNG files');
+    throw new InvalidSkinFormat(tx('Not a Minecraft skin: skins are PNG files'));
   }
   const be32 = (i) => ((bytes[i] << 24) >>> 0) + (bytes[i + 1] << 16) + (bytes[i + 2] << 8) + bytes[i + 3];
   const ihdr = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
-  if (be32(8) !== 13 || ihdr !== 'IHDR') throw new Error('Not a Minecraft skin: the PNG file is damaged');
+  if (be32(8) !== 13 || ihdr !== 'IHDR') throw new InvalidSkinFormat(tx('Not a Minecraft skin: the PNG file is damaged'));
   const width = be32(16), height = be32(20);
   if (!validSkinSize(width, height)) {
-    throw new Error(`Not a Minecraft skin: expected 64×64 or 64×32 (or HD multiples up to ${MAX_SKIN_SIZE}), got ${width}×${height}`);
+    throw new InvalidSkinFormat(tx('Not a Minecraft skin: expected 64×64 or 64×32 (or HD multiples up to {0}), got {1}×{2}', MAX_SKIN_SIZE, width, height));
   }
   return { width, height };
 }
 
 async function checkSkinBlob(blob) {
   checkSkinPng(new Uint8Array(await blob.slice(0, 32).arrayBuffer()));   // shape first: a dropped photo becomes the background
-  if (blob.size > MAX_SKIN_BYTES) throw new Error(`That skin file is too large (max ${MAX_SKIN_BYTES / 1024 / 1024} MB)`);
+  if (blob.size > MAX_SKIN_BYTES) throw new Error(tx('That skin file is too large (max {0} MB)', MAX_SKIN_BYTES / 1024 / 1024));
 }
 
 /** A skin from a data URL (saved, imported or received). Only real PNG skins are accepted. */
 export async function skinFromDataURL(url) {
   const m = typeof url === 'string' && url.match(/^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/);
-  if (!m) throw new Error('Not a Minecraft skin: skins are PNG files');
-  if (m[1].length * 0.75 > MAX_SKIN_BYTES) throw new Error('That skin is too large');
+  if (!m) throw new InvalidSkinFormat(tx('Not a Minecraft skin: skins are PNG files'));
+  if (m[1].length * 0.75 > MAX_SKIN_BYTES) throw new Error(tx('That skin is too large'));
   checkSkinPng(Uint8Array.from(atob(m[1].slice(0, 44)), (c) => c.charCodeAt(0)));
   return prepareSkin(await loadImage(url));
 }
@@ -53,7 +57,7 @@ export function prepareSkin(img) {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
   if (!validSkinSize(w, h)) {
-    throw new Error(`Not a Minecraft skin: expected 64×64 or 64×32 (or HD multiples up to ${MAX_SKIN_SIZE}), got ${w}×${h}`);
+    throw new InvalidSkinFormat(tx('Not a Minecraft skin: expected 64×64 or 64×32 (or HD multiples up to {0}), got {1}×{2}', MAX_SKIN_SIZE, w, h));
   }
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = w;
@@ -105,7 +109,7 @@ export function loadImage(src) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Could not load image'));
+    img.onerror = () => reject(new Error(tx('Could not load image')));
     img.src = src;
   });
 }

@@ -1,14 +1,6 @@
 // bun scripts/check-cape.mjs: cape formats are recognised, and big 2:1 photos are never capes.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-
-// Test an isolated copy of the browser module. Its import of
-// skin.js pulls in the whole model, so the copy gets skin.js's exports pasted in instead.
-const read = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
-const maxSize = read('skin.js').match(/export const MAX_SKIN_SIZE = (\d+);/)[1];
-const copy = new URL('./.cape-check.mjs', import.meta.url);
-fs.writeFileSync(copy, read('cape.js').replace(/^import .* from '\.\/skin\.js';$/m, `const loadImage = null, MAX_SKIN_SIZE = ${maxSize};`));
-const { capeScale } = await import(copy).finally(() => fs.rmSync(copy));
+import { capeScale } from '../src/cape.js';
 
 assert.equal(capeScale(64, 32), 1, 'vanilla');
 assert.equal(capeScale(128, 64), 2, 'HD vanilla');
